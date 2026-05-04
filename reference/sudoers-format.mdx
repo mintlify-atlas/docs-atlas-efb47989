@@ -1,0 +1,408 @@
+---
+title: "sudoers File Format and Grammar Reference"
+description: "Complete reference for the sudoers file grammar used by sudo-rs, including user specs, aliases, EBNF grammar, host specs, and command specifications."
+---
+
+The sudoers file defines which users may run which commands on which hosts, and as which target users. sudo-rs reads `/etc/sudoers` by default. If `/etc/sudoers-rs` exists, it takes precedence — this lets sudo-rs and the original sudo coexist with independent configurations. The file is composed of two types of entries: **aliases** (named groups) and **user specifications** (privilege rules). When multiple entries match a user, they are applied in order and the last match wins.
+
+<Warning>
+Always edit the sudoers file with `visudo`. Editing it directly with a text editor risks syntax errors that can lock you out of sudo entirely. sudo-rs also requires the file to be valid UTF-8; files with other encodings are rejected.
+</Warning>
+
+## File location
+
+| Path | When used |
+|---|---|
+| `/etc/sudoers-rs` | Preferred by sudo-rs when it exists. Use this to run sudo-rs alongside original sudo. |
+| `/etc/sudoers` | Used when `/etc/sudoers-rs` does not exist. Compatible with original sudo. |
+
+## EBNF grammar overview
+
+The sudoers file grammar is defined in Extended Backus-Naur Form (EBNF). In EBNF notation, `?` means optional, `*` means zero or more, and `+` means one or more. Single quotes denote literal strings.
+
+```
+Sudoers ::= ( Alias | Default_Entry | User_Spec | Comment )*
+
+Alias ::= 'User_Alias'  User_Alias_Spec  (':' User_Alias_Spec)*
+        | 'Runas_Alias' Runas_Alias_Spec (':' Runas_Alias_Spec)*
+        | 'Host_Alias'  Host_Alias_Spec  (':' Host_Alias_Spec)*
+        | 'Cmnd_Alias'  Cmnd_Alias_Spec  (':' Cmnd_Alias_Spec)*
+        | 'Cmd_Alias'   Cmnd_Alias_Spec  (':' Cmnd_Alias_Spec)*
+
+NAME ::= [A-Z]([A-Z][0-9]_)*
+
+User_Alias_Spec  ::= NAME '=' User_List
+Runas_Alias_Spec ::= NAME '=' Runas_List
+Host_Alias_Spec  ::= NAME '=' Host_List
+Cmnd_Alias_Spec  ::= NAME '=' Cmnd_List
+
+User_Spec ::= User_List Host_List '=' Cmnd_Spec_List
+              (':' Host_List '=' Cmnd_Spec_List)*
+
+Cmnd_Spec_List ::= Cmnd_Spec (',' Cmnd_Spec)*
+
+Cmnd_Spec ::= Runas_Spec? Chdir_Spec? Tag_Spec* Cmnd
+
+Runas_Spec ::= '(' Runas_List? (':' Runas_List)? ')'
+
+Chdir_Spec ::= 'CWD=' directory
+
+Tag_Spec ::= 'PASSWD:' | 'NOPASSWD:' | 'SETENV:' | 'NOSETENV:'
+           | 'EXEC:' | 'NOEXEC:'
+
+Default_Type ::= 'Defaults'
+               | 'Defaults' '@' Host_List
+               | 'Defaults' ':' User_List
+               | 'Defaults' '!' Cmnd_List
+               | 'Defaults' '>' Runas_List
+```
+
+## Aliases
+
+Aliases let you define named groups of users, hosts, or commands that you can reuse across multiple rules. A `NAME` must start with an uppercase letter and contain only uppercase letters (`A-Z`), digits (`0-9`), and underscores (`_`). You cannot use the reserved word `ALL` as an alias name.
+
+Each alias definition takes the form:
+
+```sudoers
+Alias_Type NAME = item1, item2, ...
+```
+
+You can define multiple aliases of the same type on one line by separating them with `:`:
+
+```sudoers
+Alias_Type NAME1 = item1, item2 : NAME2 = item3, item4
+```
+
+<AccordionGroup>
+  <Accordion title="User_Alias — groups of users">
+    A `User_Alias` groups together users who will be granted the same privileges. It can contain user names, user IDs (prefixed with `#`), system groups (prefixed with `%`), group IDs (prefixed with `%#`), and other `User_Alias` names.
+
+    ```
+    User_List ::= User (',' User)*
+    User ::= '!'* username
+           | '!'* '#' user-ID
+           | '!'* '%' group
+           | '!'* '%#' group-ID
+           | '!'* User_Alias
+    ```
+
+    ```sudoers
+    User_Alias  ADMINS    = alice, bob, %sysadmins
+    User_Alias  OPERATORS = carol, #1002
+    User_Alias  ALL_OPS   = ADMINS, OPERATORS
+
+    ADMINS  ALL=(ALL:ALL)  ALL
+    ```
+  </Accordion>
+
+  <Accordion title="Runas_Alias — groups of target users">
+    A `Runas_Alias` groups together users that a command may be run as (specified via `-u` on the command line). It has the same syntax as `User_Alias` but uses `Runas_Alias` names in references rather than `User_Alias` names.
+
+    ```
+    Runas_List ::= Runas_Member (',' Runas_Member)*
+    Runas_Member ::= '!'* username
+                   | '!'* '#' user-ID
+                   | '!'* '%' group
+                   | '!'* '%#' group-ID
+                   | '!'* Runas_Alias
+    ```
+
+    ```sudoers
+    Runas_Alias  DB_USERS = postgres, mysql
+
+    %dba  ALL=(DB_USERS)  /usr/bin/psql, /usr/bin/mysql
+    ```
+  </Accordion>
+
+  <Accordion title="Host_Alias — groups of hosts">
+    A `Host_Alias` groups together host names. Host matching is done by name. Items can be negated with `!`.
+
+    ```
+    Host_List ::= Host (',' Host)*
+    Host ::= '!'* hostname
+           | '!'* Host_Alias
+    ```
+
+    ```sudoers
+    Host_Alias  WEBSERVERS = web1, web2, web3
+    Host_Alias  DBSERVERS  = db1, db2
+
+    %webops  WEBSERVERS=(root)  /usr/bin/systemctl
+    %dbops   DBSERVERS=(postgres)  /usr/bin/psql
+    ```
+  </Accordion>
+
+  <Accordion title="Cmnd_Alias / Cmd_Alias — groups of commands">
+    A `Cmnd_Alias` (or the equivalent `Cmd_Alias`) groups together commands that a user is allowed or denied. Commands must be fully qualified paths. You can also include directories (paths ending in `/`), other aliases, and the built-in `sudoedit` and `list` commands.
+
+    ```
+    Cmnd_List ::= Cmnd (',' Cmnd)*
+    command name ::= file name
+                   | file name args ['*']
+                   | file name '""'
+    Cmnd ::= '!'* command name
+           | '!'* directory
+           | '!'* Cmnd_Alias
+           | '!'* "list"
+           | '!'* "sudoedit" [file name]
+    ```
+
+    ```sudoers
+    Cmnd_Alias  SERVICES = /usr/bin/systemctl start *, /usr/bin/systemctl stop *
+    Cmnd_Alias  REBOOT   = /sbin/reboot, /sbin/shutdown
+    Cmd_Alias   EDITORS  = /usr/bin/vim, /usr/bin/nano
+
+    %ops  ALL=(root)  SERVICES, REBOOT
+    ```
+
+    <Note>
+    `Cmnd_Alias` and `Cmd_Alias` are synonyms. Both are fully supported in sudo-rs.
+    </Note>
+  </Accordion>
+</AccordionGroup>
+
+## User specifications
+
+A user specification determines which commands a user may run, as which target user, and on which hosts. The basic structure is:
+
+```
+who  where = (as_whom)  what
+```
+
+The full grammar:
+
+```
+User_Spec ::= User_List Host_List '=' Cmnd_Spec_List
+              (':' Host_List '=' Cmnd_Spec_List)*
+```
+
+### User list
+
+The `who` field accepts user names, user IDs, system groups (with `%` prefix), group IDs (with `%#` prefix), `User_Alias` names, and `ALL`. Items may be negated with `!`.
+
+```sudoers
+# Single user
+alice  ALL=(ALL)  ALL
+
+# System group
+%sudo  ALL=(ALL:ALL)  ALL
+
+# Negation: all users except guest
+ALL,!guest  ALL=(root)  /usr/bin/systemctl status
+```
+
+### Host list
+
+The `where` field specifies which hosts the rule applies to. Use `ALL` to match any host.
+
+```sudoers
+# Any host
+alice  ALL=(root)  /bin/ls
+
+# Specific hosts via alias
+alice  WEBSERVERS=(root)  /usr/bin/systemctl
+```
+
+### Runas specification
+
+The `(as_whom)` field controls which user and group the command runs as. Both are optional:
+
+```
+Runas_Spec ::= '(' Runas_List? (':' Runas_List)? ')'
+```
+
+| Runas spec | Meaning |
+|---|---|
+| `(ALL:ALL)` | Any user, any group |
+| `(ALL)` | Any user, target user's default group |
+| `(root)` | Root only |
+| `(root:dialer)` | Root user, dialer group |
+| `(:operator)` | Invoking user, operator group |
+| _(omitted)_ | Root only |
+
+```sudoers
+# Run as any user, any group
+alice  ALL=(ALL:ALL)  ALL
+
+# Run as postgres only
+%dba  ALL=(postgres)  /usr/bin/psql
+
+# Run as invoking user but with operator group
+tcm  ALL=(:dialer)  /usr/bin/cu
+```
+
+When a Runas_Spec sets a user (or group), it applies to all subsequent commands in the command list until overridden:
+
+```sudoers
+dgb  ALL=(operator) /bin/ls, (root) /bin/kill, /usr/bin/lprm
+```
+
+Here `dgb` runs `/bin/ls` as `operator`, and both `/bin/kill` and `/usr/bin/lprm` as `root`.
+
+### Command list
+
+The `what` field is a comma-separated list of command specifications. Each command must be a fully qualified path name. A plain path allows the user to supply any arguments. You can require specific arguments, or use `""` to allow the command only with no arguments.
+
+```sudoers
+# Any arguments allowed
+alice  ALL=(root)  /usr/bin/find
+
+# Specific arguments required
+alice  ALL=(root)  /usr/bin/systemctl restart nginx
+
+# No arguments allowed
+alice  ALL=(root)  /bin/ls ""
+
+# Wildcard trailing arguments (see Wildcards section)
+alice  ALL=(root)  /usr/bin/systemctl restart *
+```
+
+The built-in commands `sudoedit` and `list` must appear without a path:
+
+```sudoers
+# Allow sudoedit on a specific file
+alice  ALL=(root)  sudoedit /etc/nginx/nginx.conf
+
+# Allow listing another user's privileges
+alice  ALL=(root)  list
+```
+
+## Tag list
+
+Tags modify the behavior of commands that follow them in a command spec. Once set, a tag applies to all subsequent commands in the list unless overridden by the opposite tag.
+
+| Tag | Opposite | Effect |
+|---|---|---|
+| `NOPASSWD:` | `PASSWD:` | Skip password prompt for the following commands |
+| `PASSWD:` | `NOPASSWD:` | Require password (reverses NOPASSWD) |
+| `NOEXEC:` | `EXEC:` | Prevent the command from executing other programs (Linux only) |
+| `EXEC:` | `NOEXEC:` | Allow execution of other programs (reverses NOEXEC) |
+| `SETENV:` | `NOSETENV:` | Allow the user to set environment variables on the command line |
+| `NOSETENV:` | `SETENV:` | Prevent environment variable manipulation |
+
+```sudoers
+# NOPASSWD applies to kill and ls; PASSWD re-enables it for lprm
+queen  ALL=(root)  NOPASSWD: /bin/kill, /bin/ls, PASSWD: /usr/bin/lprm
+
+# NOEXEC prevents shell escapes from less and vi
+aaron  ALL=(root)  NOEXEC: /usr/bin/less, /usr/bin/vi
+```
+
+<Note>
+`NOEXEC:` uses seccomp filtering on Linux and is not supported on FreeBSD. Test `NOEXEC:` with the specific programs you intend to restrict — it does not prevent all possible privilege escalation.
+</Note>
+
+## The ALL keyword
+
+`ALL` is a built-in alias that always matches. You can use it in any position in a user specification:
+
+- In the user position: matches any invoking user
+- In the host position: matches any host
+- In the runas position: matches any target user or group
+- In the command position: allows any command
+
+<Warning>
+Granting `ALL` in the command position gives the user unrestricted root access. Any `!command` restriction can be bypassed by copying or renaming the binary. Use `ALL` only for fully trusted administrators.
+</Warning>
+
+## Negation with `!`
+
+The `!` operator negates a list item. An odd number of `!` operators negates the value; an even number cancels out.
+
+```sudoers
+# Matches all users except root
+ALL,!root  ALL=(root)  /usr/bin/id
+
+# Exclude a specific command from an alias
+%ops  ALL=(root)  SERVICES, !REBOOT
+```
+
+<Warning>
+Using `!` alone without `ALL` does not create a true negation that grants access. `!root` explicitly excludes root but does not match any other user — there must be something to exclude from. Use `ALL,!root` to mean "all except root."
+</Warning>
+
+## The `CWD=` specification
+
+You can set the working directory for a command with `CWD=`:
+
+```sudoers
+# Run in a specific directory
+alice  ALL=(root)  CWD=/var/log  /usr/bin/find .
+
+# Allow the user to choose the working directory with sudo -D
+alice  ALL=(root)  CWD=*  /usr/bin/find .
+```
+
+## Comment syntax and line continuation
+
+Lines beginning with `#` are comments, with two exceptions: `#include` and `#includedir` directives, and `#` followed by digits (treated as a user ID).
+
+```sudoers
+# This is a comment
+
+# This is a user ID, not a comment:
+#1001  ALL=(root)  /bin/ls
+```
+
+Long lines can be continued with a backslash at the end:
+
+```sudoers
+dgb  boulder = (operator) /bin/ls, (root) /bin/kill, \
+               /usr/bin/lprm
+```
+
+## Include directives
+
+You can split your sudoers configuration across multiple files.
+
+```sudoers
+# Include a single file
+@include /etc/sudoers.local
+
+# Include all files in a directory (sorted lexically, skipping ~ and . files)
+@includedir /etc/sudoers.d
+
+# Read rules from a unix domain socket
+@socket /var/run/providers/sudoers.socket
+```
+
+For compatibility with sudo versions before 1.9.1, `#include` and `#includedir` are also accepted.
+
+<Tip>
+Use leading zeros in filenames under `@includedir` to control parse order reliably. Lexical sorting means `10_foo` comes before `9_bar`, so prefix files with `01_`, `02_`, etc.
+</Tip>
+
+## Wildcards
+
+sudo-rs supports shell-style wildcards in path names and as the final command-line argument only.
+
+| Pattern | Matches |
+|---|---|
+| `*` | Zero or more characters (including whitespace) |
+| `?` | Any single character |
+| `[abc]` | Any character in the set |
+| `[!abc]` | Any character not in the set |
+| `\x` | The literal character `x` (escape) |
+
+```sudoers
+# Wildcard in path name: allows fsck and fsck_exfat
+Cmnd_Alias  FSCK = /sbin/fsck*
+
+# Wildcard as final argument: allows any trailing service name
+%ops  ALL=(root)  /usr/bin/systemctl restart *
+%ops  ALL=(root)  /sbin/service ntp *
+```
+
+<Warning>
+Wildcards in non-final argument positions are not supported in sudo-rs. For example, `/bin/rm *.txt` will not match `sudo rm README.txt`. This is intentional — such patterns were a common source of misconfiguration in original sudo. `visudo` will report a parse error if you use a wildcard in an unsupported position.
+</Warning>
+
+## Special characters requiring escaping
+
+The following characters must be escaped with `\` when used inside a word such as a user name, host name, or command argument:
+
+```
+! = : , ( ) \
+```
+
+To match a literal backslash in a command argument, use `\\\\` (four backslashes), because there are two levels of escaping: one in the sudoers parser and one in the `fnmatch` function used for argument matching.

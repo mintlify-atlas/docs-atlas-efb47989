@@ -1,0 +1,333 @@
+---
+title: "sudoers Defaults Options for sudo-rs"
+description: "Reference for all Defaults options supported by sudo-rs in sudoers, including which options behave differently from or are ignored by original sudo."
+---
+
+The `Defaults` directive in the sudoers file lets you override sudo's built-in settings. You can apply defaults globally, or scope them to specific hosts, users, commands, or target users. Some options that exist in original sudo behave differently in sudo-rs, are always active, or are silently ignored for compatibility reasons. This page documents all supported options and their sudo-rs-specific behavior.
+
+## Defaults syntax
+
+```
+Default_Type ::= 'Defaults'
+               | 'Defaults' '@' Host_List
+               | 'Defaults' ':' User_List
+               | 'Defaults' '!' Cmnd_List
+               | 'Defaults' '>' Runas_List
+```
+
+| Scope syntax | Applied to |
+|---|---|
+| `Defaults` | All users on all hosts |
+| `Defaults@host` | Users on a specific host |
+| `Defaults:user` | A specific invoking user |
+| `Defaults!command` | A specific command |
+| `Defaults>runas` | When running as a specific target user |
+
+```sudoers
+# Global default
+Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Only when running commands as root
+Defaults>root !use_pty
+
+# Only for visudo
+Defaults!/usr/sbin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"
+
+# Only for the deploy user
+Defaults:deploy timestamp_timeout=0
+```
+
+Defaults are processed in order: generic first, then host-scoped, then user-scoped, then command-scoped (in a second pass).
+
+Parameters can be assigned, added to, or removed from:
+
+```sudoers
+Defaults env_keep = "TERM"          # replace the list
+Defaults env_keep += "DISPLAY"      # add to the list
+Defaults env_keep -= "SSH_AUTH_SOCK" # remove from the list
+Defaults !pwfeedback                 # disable a boolean flag
+```
+
+---
+
+## Options fixed in sudo-rs
+
+The following settings from original sudo are overridden or ignored by sudo-rs regardless of what your sudoers file specifies. Setting them has no effect except where noted.
+
+<Warning>
+If you migrate from original sudo and your configuration relies on any of the settings below, audit your sudoers file before switching. These options are silently ignored for compatibility — you will not receive an error, but the settings will not take effect.
+</Warning>
+
+| Setting | sudo-rs behavior |
+|---|---|
+| `env_reset` | Always `on`. Cannot be disabled. Commands always run with a minimal environment. |
+| `visiblepw` | Always `off`. Password characters are never echoed. |
+| `verifypw` | Always `all`. The `listpw` setting is not used. |
+| `timestamp_type` | Always `tty`. One credential cache per terminal. |
+| `sudoedit_checkdir` | Always `on`. sudoedit refuses to follow paths with directory traversal. |
+| `sudoedit_follow` | Always `off`. sudoedit will not follow symlinks. |
+| `logfile` | Not supported. All logging goes through syslog. |
+| `mail_badpass` | Not applicable (no mail support). Ignored. |
+| `always_set_home` | Not applicable to sudo-rs. Ignored. |
+| `always_query_group_plugin` | Not applicable. Ignored. |
+| `match_group_by_gid` | Not applicable. Ignored. |
+| `lecture` | Ignored. sudo-rs does not display a lecture on first use. |
+
+---
+
+## Boolean flags
+
+Boolean flags are toggled with the flag name or with `!flag` to disable them.
+
+<AccordionGroup>
+  <Accordion title="use_pty — run commands in a pseudo-terminal">
+    **Default in sudo-rs:** on (enabled by default, unlike original sudo where it was opt-in)
+
+    When set and sudo is attached to a terminal, the command runs in a pseudo-terminal (PTY). This prevents malicious programs from injecting commands into the user's terminal or keeping a background process attached to the terminal after the command exits.
+
+    ```sudoers
+    # Disable PTY for commands run as root (not recommended)
+    Defaults>root !use_pty
+    ```
+
+    <Note>
+    `use_pty` is enabled by default in sudo-rs. Original sudo made it opt-in. If you have `!use_pty` in your existing sudoers file, that will still work and disable the PTY for the scoped entries.
+    </Note>
+  </Accordion>
+
+  <Accordion title="pwfeedback — show asterisks while typing password">
+    **Default in sudo-rs:** on (enabled by default)
+
+    When set, sudo displays an asterisk (`*`) for each character typed during password entry. This provides visual feedback to users who might otherwise think the terminal has frozen.
+
+    ```sudoers
+    # Restore the historical silent password prompt
+    Defaults !pwfeedback
+    ```
+  </Accordion>
+
+  <Accordion title="rootpw — prompt for root's password">
+    **Default:** off
+
+    When set, sudo prompts for the root password instead of the invoking user's password.
+
+    ```sudoers
+    Defaults rootpw
+    ```
+  </Accordion>
+
+  <Accordion title="targetpw — prompt for the target user's password">
+    **Default:** off
+
+    When set, sudo prompts for the password of the user specified with `-u` (defaults to root) instead of the invoking user's password. This precludes using a user ID that is not in the passwd database with `-u`.
+
+    ```sudoers
+    Defaults targetpw
+    ```
+  </Accordion>
+
+  <Accordion title="runaspw — prompt for the runas user's password">
+    **Default:** off
+
+    When set, sudo prompts for the password of the target user (as specified in the runas spec) rather than the invoking user's password.
+
+    ```sudoers
+    Defaults runaspw
+    ```
+  </Accordion>
+
+  <Accordion title="noexec — disable execution of subprocesses">
+    **Default:** off
+
+    When set, all commands run via sudo behave as if the `NOEXEC:` tag was applied, unless overridden by `EXEC:` on a specific command. On Linux this uses a seccomp filter. Not supported on FreeBSD.
+
+    ```sudoers
+    Defaults noexec
+    ```
+  </Accordion>
+
+  <Accordion title="setenv — allow command-line environment variable setting">
+    **Default:** off
+
+    When set, the user may set environment variables on the command line that bypass the restrictions imposed by `env_check`, `env_keep`, and `env_reset`. Only grant this to trusted users.
+
+    ```sudoers
+    Defaults setenv
+    ```
+  </Accordion>
+
+  <Accordion title="umask_override — apply sudoers umask without modification">
+    **Default:** off
+
+    By default, sudo sets the umask to the union of the user's umask and the sudoers-specified umask, ensuring sudo never lowers it. When `umask_override` is set, sudo applies the sudoers umask exactly, even if it is more permissive than the user's umask.
+
+    ```sudoers
+    Defaults umask_override
+    ```
+  </Accordion>
+
+  <Accordion title="noninteractive_auth — attempt auth in non-interactive mode">
+    **Default:** off
+
+    When set, sudo will attempt authentication in non-interactive mode (`sudo -n`). Methods that require terminal input still fail; only non-interactive PAM methods (such as pam_ssh_agent_auth) can succeed.
+
+    ```sudoers
+    Defaults noninteractive_auth
+    ```
+  </Accordion>
+
+  <Accordion title="env_editor — use environment variable to choose editor">
+    **Default:** on
+
+    When set, `visudo` will use `SUDO_EDITOR`, `VISUAL`, or `EDITOR` from the environment before falling back to the configured editor list. Because `visudo` typically runs as root, enabling this flag allows the invoking user to influence which editor runs as root.
+
+    ```sudoers
+    # Disable to force visudo to use only the configured editor list
+    Defaults !env_editor
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Integer options
+
+<AccordionGroup>
+  <Accordion title="passwd_tries — number of password attempts">
+    **Default:** 3
+
+    The number of times a user may attempt to enter their password before sudo logs the failure and exits.
+
+    ```sudoers
+    Defaults passwd_tries=5
+    ```
+  </Accordion>
+
+  <Accordion title="timestamp_timeout — credential cache duration (minutes)">
+    **Default:** 15
+
+    The number of minutes that can elapse before sudo asks for a password again. Set to `0` to always require a password. Fractional values are supported (for example, `2.5` for two and a half minutes).
+
+    ```sudoers
+    # Always require a password
+    Defaults timestamp_timeout=0
+
+    # Extend the cache to 30 minutes
+    Defaults timestamp_timeout=30
+
+    # Require password every 90 seconds
+    Defaults timestamp_timeout=1.5
+    ```
+  </Accordion>
+
+  <Accordion title="umask — file creation mask for commands">
+    **Default:** not set (inherits from PAM or the invoking user)
+
+    Sets the file mode creation mask used when running the command. The actual umask is the union of the user's umask and this value unless `umask_override` is set. Set to `0777` or negate the option to prevent sudo from modifying the umask.
+
+    ```sudoers
+    Defaults umask=0022
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## String options
+
+<AccordionGroup>
+  <Accordion title="secure_path — replace the user's PATH">
+    **Default:** not set
+
+    When set, sudo replaces the user's `PATH` with this value. This protects against users placing malicious binaries earlier in their `PATH` and ensures commands are found in expected system locations.
+
+    ```sudoers
+    Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+    ```
+
+    <Tip>
+    Setting `secure_path` is strongly recommended on any system where users may control their `PATH`. It is the most common `Defaults` setting in production sudoers files.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="editor — editor used by visudo and sudoedit">
+    **Default (Linux):** `/usr/bin/nano:/usr/bin/vi`  
+    **Default (FreeBSD):** `/usr/bin/vi`
+
+    A colon-separated list of editor paths. For `sudoedit`, this list is used when none of `SUDO_EDITOR`, `VISUAL`, or `EDITOR` is set to an existing executable. For `visudo`, it serves as the allowlist of permitted editors.
+
+    ```sudoers
+    Defaults editor="/usr/bin/vim:/usr/bin/nano"
+    ```
+  </Accordion>
+
+  <Accordion title="apparmor_profile — default AppArmor confinement profile">
+    **Default:** not set  
+    **Availability:** only when sudo-rs is built with AppArmor support
+
+    Sets the default AppArmor profile to transition into when executing any command. Individual sudoers entries can override this with `APPARMOR_PROFILE=profile`.
+
+    ```sudoers
+    Defaults apparmor_profile="unconfined"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## List options
+
+List options support four operators: `=` (replace), `+=` (add), `-=` (remove), `!` (disable entirely).
+
+<AccordionGroup>
+  <Accordion title="env_keep — environment variables to preserve">
+    **Default:** a small set of safe variables set at compile time
+
+    A list of environment variables to carry through from the invoking user's environment when `env_reset` is active. `env_reset` is always active in sudo-rs.
+
+    ```sudoers
+    # Preserve SSH agent socket
+    Defaults env_keep += "SSH_AUTH_SOCK"
+
+    # Preserve all SSH_* variables
+    Defaults env_keep += "SSH_*"
+
+    # For visudo only, preserve editor variables
+    Defaults!/usr/sbin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"
+    ```
+
+    <Warning>
+    Adding `HOME` to `env_keep` has serious security implications. Many programs use `HOME` to find configuration files, which can allow a user to run unrestricted code via trusted commands. Avoid adding `HOME` to `env_keep`.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="env_check — environment variables to check for safety">
+    **Default:** a compiler-defined list
+
+    Environment variables in this list are kept only if their values do not contain `%` or `/` characters (which can indicate format string attacks or path traversal). The `TZ` variable has stricter rules.
+
+    ```sudoers
+    Defaults env_check += "MYAPP_CONFIG"
+    ```
+
+    Variables in `env_check` are preserved regardless of whether `env_reset` is active, as long as they pass the safety check.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Logging
+
+sudo-rs logs all authentication events — both successes and failures — via `syslog(3)`. There is no file-based logging.
+
+<Warning>
+The `logfile` option from original sudo is not supported. If you set `logfile` in your sudoers file, it is silently ignored. Configure your syslog daemon (such as `rsyslog` or `journald`) to capture and route sudo log messages instead.
+</Warning>
+
+```sudoers
+# NOT supported in sudo-rs — this line is silently ignored:
+# Defaults logfile=/var/log/sudo.log
+
+# Use syslog instead — configure in /etc/rsyslog.conf or similar:
+# auth,authpriv.*  /var/log/auth.log
+```

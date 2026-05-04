@@ -1,0 +1,102 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "sudo-rs",
+  "projectDescription": "A memory-safe, Rust-based reimplementation of sudo and su that serves as a drop-in replacement for common privilege escalation use cases on Linux and FreeBSD.",
+  "theme": "aspen",
+  "primaryColor": "#B7410E",
+  "lightColor": "#F5E6E0",
+  "darkColor": "#4A1A0A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/sudoers",
+              "configuration/defaults",
+              "configuration/pam",
+              "configuration/apparmor"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/migrating-from-sudo",
+              "guides/building-from-source",
+              "guides/platform-notes"
+            ]
+          },
+          {
+            "group": "Security",
+            "pages": [
+              "security/overview",
+              "security/reporting",
+              "security/advisories"
+            ]
+          },
+          {
+            "group": "Project",
+            "pages": [
+              "project/faq",
+              "project/contributing",
+              "project/changelog"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Command Reference",
+        "groups": [
+          {
+            "group": "Commands",
+            "pages": [
+              "reference/sudo",
+              "reference/sudoedit",
+              "reference/su",
+              "reference/visudo"
+            ]
+          },
+          {
+            "group": "Sudoers File",
+            "pages": [
+              "reference/sudoers-format",
+              "reference/sudoers-options",
+              "reference/sudoers-examples"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Memory-safe reimplementation of sudo in Rust",
+    "Drop-in replacement for common sudo and su use cases",
+    "PAM-based authentication",
+    "sudoedit for safe privileged file editing",
+    "visudo for safe sudoers file editing",
+    "PTY (pseudo-terminal) support to prevent TTY hijacking",
+    "AppArmor profile enforcement support",
+    "Gettext/i18n support for localized messages",
+    "Audited twice by Radically Open Security",
+    "Compatible with standard /etc/sudoers syntax"
+  ],
+  "publicApiSurface": [
+    "sudo - execute a command as another user",
+    "sudoedit - safely edit files as another user",
+    "su - run a shell or command as another user",
+    "visudo - safely edit the sudoers file",
+    "/etc/sudoers - security policy configuration file",
+    "/etc/sudoers-rs - sudo-rs specific policy file",
+    "Cargo features: pam-login, apparmor, gettext, unstable-remote-sudoers"
+  ]
+}

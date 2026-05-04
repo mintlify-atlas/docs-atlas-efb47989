@@ -1,133 +1,81 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "sudo-rs: Memory-Safe sudo and su for Linux & FreeBSD"
+description: "sudo-rs is a Rust reimplementation of sudo and su with memory safety, PAM authentication, and drop-in compatibility with standard sudoers configurations."
 ---
 
-## Setting up
+sudo-rs is a memory-safe reimplementation of the `sudo` and `su` commands, written in Rust by [Trifecta Tech Foundation](https://trifectatech.org). It is designed as a drop-in replacement for the most common privilege escalation use cases on Linux and FreeBSD, using the same `/etc/sudoers` configuration format you already know.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install sudo-rs on Ubuntu, Arch, Fedora, Debian, FreeBSD, NixOS, or build from source
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get up and running with sudo-rs and verify your setup in minutes
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Configuration" icon="sliders" href="/configuration/sudoers">
+    Configure sudo-rs using the familiar /etc/sudoers file syntax
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Command Reference" icon="terminal" href="/reference/sudo">
+    Full reference for sudo, sudoedit, su, and visudo commands
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why sudo-rs?
 
-Everything you need to create world-class documentation.
+sudo-rs brings modern Rust memory safety to one of the most security-critical components of any Linux or FreeBSD system. The original `sudo` has a long history of memory safety vulnerabilities — sudo-rs eliminates that entire class of bugs by design.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Memory safe by design" icon="shield-check">
+    Written in Rust, which eliminates buffer overflows, heap corruption, and use-after-free vulnerabilities at the language level
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Drop-in compatible" icon="plug">
+    Uses the standard `/etc/sudoers` syntax — no configuration migration needed for most setups
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Security audited" icon="magnifying-glass">
+    Audited twice by Radically Open Security (2023 and 2025) — the 2025 audit found no new vulnerabilities
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="PAM authentication" icon="key">
+    Fully integrated with PAM for authentication, supporting fingerprint readers, TOTP, and other PAM modules
   </Card>
-</Columns>
+</CardGroup>
 
-## Make your content agent ready
+## Get started
 
-Make your docs work for humans and AI agents alike.
+<Steps>
+  <Step title="Install sudo-rs">
+    Install via your distribution's package manager or use the pre-compiled binaries. See [Installation](/installation) for all platforms.
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
+    ```bash
+    # Ubuntu 25.10+ (pre-installed)
+    update-alternatives --config sudo
 
-## Need inspiration?
+    # Arch Linux
+    pacman -S sudo-rs
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    # Fedora
+    dnf install sudo-rs
+    ```
+  </Step>
+  <Step title="Verify your sudoers configuration">
+    Use `visudo` to safely edit and validate your `/etc/sudoers` file:
+
+    ```bash
+    visudo -c
+    ```
+  </Step>
+  <Step title="Run your first command">
+    Use `sudo` exactly as you would with the original sudo:
+
+    ```bash
+    sudo apt update
+    sudo -u www-data ls /var/www
+    ```
+  </Step>
+  <Step title="Explore the docs">
+    Learn about [sudoers configuration](/configuration/sudoers), [security features](/security/overview), and [differences from original sudo](/guides/migrating-from-sudo).
+  </Step>
+</Steps>
+
+<Note>
+  sudo-rs is supported on Linux and FreeBSD. macOS is not currently supported. See [Platform Notes](/guides/platform-notes) for details.
+</Note>

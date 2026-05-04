@@ -1,81 +1,128 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Get Started with sudo-rs in Minutes"
+description: "Verify your sudo-rs installation, run your first privileged command, use sudoedit, and configure your sudoers file with this practical quickstart."
 ---
 
-## Get started in three steps
+Once you have sudo-rs installed, you can use it exactly as you would use the original `sudo`. This guide walks you through verifying your installation, running privileged commands, listing your permissions, safely editing system files with `sudoedit`, and switching users with `su`.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Verify your installation">
+    Check which version of sudo is active on your system:
 
-### Step 1: Set up your local environment
+    ```bash
+    sudo --version
+    ```
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    If your distribution installed sudo-rs under an alternative name, use:
 
-### Step 2: Deploy your changes
+    ```bash
+    sudo-rs --version
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    The output will include `sudo-rs` and the version number (for example, `sudo-rs 0.2.13`). If you see output from the original sudo instead, follow your distribution's instructions for switching the active implementation — on Ubuntu 25.10 this is done with `update-alternatives --config sudo`.
+  </Step>
+  <Step title="Run your first privileged command">
+    Run any command as root by prefixing it with `sudo`:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```bash
+    sudo apt update
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    sudo-rs will prompt you for your password, authenticate via PAM, and run the command as root. Subsequent commands in the same session will not require re-authentication until the session record expires.
 
-### Step 3: Go live
+    To run a command as a different user instead of root, use the `-u` flag:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    sudo -u www-data ls /var/www
+    ```
+
+    To run a command as a specific group, use the `-g` flag:
+
+    ```bash
+    sudo -g docker id
+    ```
+  </Step>
+  <Step title="List your permissions">
+    See which commands you are allowed to run:
+
+    ```bash
+    sudo -l
+    ```
+
+    This lists the commands your account is permitted to execute according to `/etc/sudoers` (or `/etc/sudoers-rs` if it exists). To check permissions for another user (requires appropriate privileges):
+
+    ```bash
+    sudo -l -U username
+    ```
+  </Step>
+  <Step title="Edit files safely with sudoedit">
+    Instead of running a text editor as root directly, use `sudoedit` (or `sudo -e`) to edit files with elevated permissions. This is safer because the editor itself runs as your own user — only the file write is privileged.
+
+    ```bash
+    sudoedit /etc/hosts
+    ```
+
+    sudoedit works by:
+
+    1. Creating a temporary copy of the file owned by you.
+    2. Opening it in the editor specified by `SUDO_EDITOR`, `VISUAL`, or `EDITOR` (in that order).
+    3. Copying the modified content back to the original file if it was changed.
+
+    Symbolic links and paths with user-writable components are rejected to prevent editing unauthorized files.
+  </Step>
+  <Step title="Switch users with su">
+    If su-rs is installed, use `su` to switch to another user account:
+
+    ```bash
+    su - username
+    ```
+
+    The `-` (or `--login`) flag starts a login shell, loading the target user's environment. To switch to root:
+
+    ```bash
+    su -
+    ```
+
+    <Note>
+      On some distributions, `su-rs` is installed under the name `su-rs` rather than replacing `su`. On Alpine Linux, `su` is still provided by BusyBox.
+    </Note>
+  </Step>
+  <Step title="Validate your sudoers file">
+    Before making any changes to `/etc/sudoers`, always use `visudo` to edit and validate the file. Syntax errors in sudoers can lock you out of root access.
+
+    To check the current configuration without editing:
+
+    ```bash
+    visudo -c
+    ```
+
+    A successful check prints `parsed OK`. To edit the file safely:
+
+    ```bash
+    visudo
+    ```
+
+    `visudo` opens the sudoers file in your default editor and validates the syntax before saving. If it finds an error, it will prompt you to fix it before writing the file.
+
+    <Warning>
+      Never edit `/etc/sudoers` directly with a text editor. Always use `visudo` to avoid syntax errors that could prevent all sudo access.
+    </Warning>
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Sudoers configuration" icon="sliders" href="/configuration/sudoers">
+    Learn how to configure user privileges, command aliases, and defaults in the sudoers file.
+  </Card>
+  <Card title="PAM configuration" icon="key" href="/configuration/pam">
+    Configure PAM authentication for sudo-rs, including custom PAM service files.
+  </Card>
+  <Card title="Migrating from sudo" icon="arrow-right-left" href="/guides/migrating-from-sudo">
+    Understand what changes when switching from the original sudo to sudo-rs.
+  </Card>
+  <Card title="Command reference" icon="terminal" href="/reference/sudo">
+    Full reference for all sudo-rs command-line options and environment variables.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

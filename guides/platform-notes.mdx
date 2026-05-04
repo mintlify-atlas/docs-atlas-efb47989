@@ -1,0 +1,144 @@
+---
+title: "Platform-Specific Notes for sudo-rs"
+description: "Differences in sudo-rs behavior between Linux and FreeBSD, including NOEXEC support, PAM config paths, package availability, and OS-specific limitations."
+---
+
+sudo-rs targets Linux and FreeBSD as its fully supported platforms. While the behavior is designed to be consistent across both, there are platform-level differences in feature availability, PAM configuration paths, and how packages are distributed. This page covers what you need to know before deploying or building sudo-rs on a specific operating system or distribution.
+
+## Supported platforms
+
+| Platform | Support level |
+|---|---|
+| Linux | Primary target — full feature support |
+| FreeBSD | Fully supported — minor feature differences |
+| macOS | Not supported — planned as a future goal |
+
+---
+
+## Linux
+
+Linux is the primary development target for sudo-rs, and all features are available.
+
+### NOEXEC
+
+`NOEXEC:` is implemented on Linux using seccomp filtering. This approach works broadly across programs regardless of how they are compiled — including statically linked executables and programs not written in C.
+
+### AppArmor
+
+sudo-rs can enforce AppArmor profiles on distributions that support AppArmor, such as Debian and Ubuntu. Enable this at build time with the `apparmor` feature flag:
+
+```bash
+cargo build --release --features apparmor
+```
+
+See [building from source](/guides/building-from-source) for details.
+
+### PAM configuration
+
+On Linux, PAM service files are read from `/etc/pam.d/`. sudo-rs uses the `sudo` service by default and optionally `sudo-i` when the `pam-login` feature is enabled.
+
+### Compliance testing
+
+sudo-rs runs its compatibility testing framework against original sudo on Linux, verifying equivalent behavior across a wide range of configurations.
+
+---
+
+## FreeBSD
+
+FreeBSD is a fully supported platform. The sudo-rs team maintains the FreeBSD port directly.
+
+### NOEXEC is not supported
+
+The `NOEXEC:` tag cannot be implemented on FreeBSD with the same guarantees as on Linux. If you rely on `NOEXEC:` as part of your security policy, this is a blocker for switching to sudo-rs on FreeBSD.
+
+### PAM configuration
+
+On FreeBSD, PAM service files go in `/usr/local/etc/pam.d/` rather than `/etc/pam.d/`. If you are installing from source or using precompiled binaries, create your `sudo` and `sudo-i` files in that path.
+
+### Packages
+
+sudo-rs is available in the FreeBSD ports tree in two variants:
+
+```sh
+pkg install sudo-rs
+```
+
+This installs the commands as `sudo`, `visudo`, and `sudoedit`. It conflicts with the `security/sudo` package — you cannot have both installed at the same time.
+
+```sh
+pkg install sudo-rs-coexist
+```
+
+This installs the commands as `sudo-rs`, `visudo-rs`, and `sudoedit-rs`. It does not conflict with the `security/sudo` package, so you can have both installed simultaneously.
+
+<Note>
+These packages require the `2025Q4` quarterly ports branch or later. To get the absolute latest version, you can switch from the quarterly branch to the `latest` ports branch — see the [FreeBSD ports wiki](https://wiki.freebsd.org/Ports/QuarterlyBranch#How_to_switch_from_quarterly_to_latest) for instructions.
+</Note>
+
+### Compliance testing
+
+The sudo-rs compliance testing framework runs on FreeBSD as well as Linux, verifying that sudo-rs behavior matches original sudo on both platforms.
+
+---
+
+## Distribution-specific notes
+
+### Ubuntu 25.10 (Questing Quokka)
+
+sudo-rs is installed and enabled by default. You can switch between sudo implementations using:
+
+```sh
+update-alternatives --config sudo
+```
+
+The Ubuntu 25.10 package is based on v0.2.8 with additional bug fixes.
+
+### Arch Linux
+
+Install from the distribution repositories:
+
+```sh
+pacman -S sudo-rs
+```
+
+On Arch, the commands are named `sudo-rs`, `su-rs`, `visudo-rs`, and `sudoedit-rs` to avoid conflicts with any existing `sudo` installation. The Arch package is typically up to date with the latest release.
+
+### Fedora
+
+```sh
+dnf install sudo-rs
+```
+
+The commands are named `sudo-rs`, `visudo-rs`, and `su-rs`. The version packaged in Fedora is usually the latest.
+
+### Debian
+
+```sh
+apt-get install sudo-rs
+```
+
+The commands are named `sudo-rs` and `visudo-rs`. If you want to call sudo-rs via the standard command names `sudo` and `visudo`, prepend `/usr/lib/cargo/bin` to your `$PATH`.
+
+<Warning>
+The sudo-rs version in Debian 13 (trixie) is based on release 0.2.5 from April 2025. It is missing `sudoedit`, `NOEXEC:`, and several usability and compatibility improvements, but is up to date with security patches. Additionally, due to a misconfiguration in this package, `su-rs` does not have the setuid flag set and cannot be used. Debian unstable (sid) may have a newer version.
+</Warning>
+
+### NixOS
+
+Add the following to your NixOS configuration:
+
+```nix
+security.sudo-rs.enable = true;
+```
+
+This replaces the standard `sudo` and `sudoedit` commands.
+
+### Alpine Linux
+
+sudo-rs is in the community repository:
+
+```sh
+apk add sudo-rs
+```
+
+This installs the `sudo`, `visudo`, and `sudoedit` commands. It does not replace `su`, which remains provided by BusyBox.

@@ -1,0 +1,121 @@
+---
+title: "su — Switch Users from the Command Line"
+description: "Reference for the su command in sudo-rs. Covers all flags, login shell behavior, environment handling, group selection, and usage examples."
+---
+
+`su` lets you switch to another user account from the command line. If you do not specify a user, `su` switches to `root`. The su-rs implementation is part of the sudo-rs project and is a suitable replacement for the `su` distributed by util-linux, built using the same privilege infrastructure as sudo-rs.
+
+## Synopsis
+
+```bash
+su [options] [-] [user [argument...]]
+```
+
+## Description
+
+`su` starts a new shell running as *user*. By default it starts an interactive shell, but you can pass a command to run non-interactively with `-c`. If no user is specified, `su` defaults to `root`.
+
+When `su` is attached to a TTY, it always creates a new pseudo-terminal (PTY) for the session. This ensures that signals and terminal state are handled correctly between your session and the new shell.
+
+<Note>
+  su-rs is an alternative to util-linux's `su`. On some distributions it is installed as `su-rs` to avoid conflicting with the existing `su` binary. See [Installation](/installation) for details.
+</Note>
+
+## Options
+
+**`-c` *command*, `--command`=*command***
+
+Pass *command* to the shell using the shell's `-c` option, rather than starting an interactive shell. The shell runs the command and then exits.
+
+**`-g` *group*, `--group`=*group***
+
+Set *group* as the primary group for the new session. Only root may use this option.
+
+**`-G` *group*, `--supp-group`=*group***
+
+Add *group* as a supplemental group for the new session. Only root may use this option. You may specify this option more than once to add multiple supplemental groups.
+
+**`-h`, `--help`**
+
+Show a help message and exit.
+
+**`-`, `-l`, `--login`**
+
+Start the shell as a login shell. This resets the environment and causes the shell to read its login-specific startup files (such as `.profile`, `.bash_profile`, or `.login`). The working directory is changed to the target user's home directory. Using `-` as the sole argument is equivalent to `-l`.
+
+**`-m`, `-p`, `--preserve-environment`**
+
+Do not reset the environment variables when switching users. The shell inherits your current environment. Note that `PATH` and `SHELL` are still set according to the target user's password database entry unless you also use this option.
+
+**`-P`, `--pty`**
+
+Accepted for backwards compatibility but has no effect. su-rs always creates a new pseudo-terminal when it is attached to a TTY.
+
+**`-s` *shell*, `--shell`=*shell***
+
+Run *shell* instead of the target user's default shell. The shell must be listed in `/etc/shells`, otherwise `su` refuses to use it (unless you are root).
+
+**`-V`, `--version`**
+
+Show the program version and exit.
+
+**`-w` *list*, `--whitelist-environment`=*list***
+
+Preserve the environment variables named in the comma-separated *list* even when the environment would otherwise be reset. This is more fine-grained than `-m`/`-p`, which preserves everything.
+
+## PTY creation
+
+When `su` is attached to a terminal (TTY), su-rs always creates a new pseudo-terminal for the session. This matches the behavior of the `-P` / `--pty` option in util-linux's `su`, but it is always active in su-rs and cannot be disabled. The `-P` flag is accepted silently for compatibility with scripts that pass it explicitly.
+
+## Exit status
+
+`su` exits with the exit status of the shell or command it ran. If `su` itself encounters an error before starting the session, it exits with status `1`.
+
+## Examples
+
+Switch to root (requires root's password or PAM authentication):
+
+```bash
+su
+```
+
+Switch to root with a login shell (resets environment, changes to root's home):
+
+```bash
+su -
+```
+
+Switch to a specific user:
+
+```bash
+su alice
+```
+
+Switch to a specific user with a login shell:
+
+```bash
+su - alice
+```
+
+Run a single command as another user:
+
+```bash
+su -c "systemctl restart nginx" root
+```
+
+Switch to a user and run a command with a specific shell:
+
+```bash
+su -s /bin/bash alice
+```
+
+Preserve specific environment variables when switching users:
+
+```bash
+su -w DISPLAY,XAUTHORITY alice
+```
+
+## See also
+
+- [sudo](/reference/sudo) — execute individual commands as another user without switching your full session
+- [Sudoers file format](/reference/sudoers-format) — configure privilege policy for `sudo`

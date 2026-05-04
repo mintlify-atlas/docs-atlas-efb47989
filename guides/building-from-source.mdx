@@ -1,0 +1,181 @@
+---
+title: "Building sudo-rs from Source with Cargo"
+description: "Build sudo-rs from source using Cargo on Linux or FreeBSD. Covers dependencies, PAM setup, setuid configuration, and available feature flags."
+---
+
+Building sudo-rs from source gives you the most control over which features are enabled and lets you track the latest changes from the repository. The build process uses standard Cargo tooling with a small number of system-level prerequisites. This guide walks you through every step from installing dependencies to setting up the required configuration files.
+
+<Warning>
+Debug and development builds of sudo-rs disable some security hardening and log to `/tmp`. Never use a debug build (without `--release`) or a build with the `dev` feature in a production environment.
+</Warning>
+
+## Prerequisites
+
+Before building, make sure you have:
+
+- **Rust 1.85 or later** — required minimum version as of sudo-rs 0.2.13
+- **libpam development headers** — required for PAM authentication support
+- **gettext tools** (optional) — required only if you want translated messages
+
+<Note>
+The minimum required Rust version is 1.85. If your Linux distribution packages an older version, install Rust through [rustup](https://rustup.rs/) instead.
+</Note>
+
+## Build steps
+
+<Steps>
+  <Step title="Install Rust">
+    If your system does not have Rust 1.85 or later, install it through rustup:
+
+    ```bash
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+    ```
+
+    After installation, follow the on-screen instructions to add Cargo to your `PATH`, then verify the version:
+
+    ```bash
+    rustc --version
+    ```
+  </Step>
+
+  <Step title="Install PAM development headers">
+    sudo-rs requires the C development files for PAM. Install them using your distribution's package manager:
+
+    <Tabs>
+      <Tab title="Debian / Ubuntu">
+        ```bash
+        sudo apt-get install libpam0g-dev
+        ```
+      </Tab>
+      <Tab title="Fedora / RHEL / CentOS">
+        ```bash
+        sudo yum install pam-devel
+        ```
+      </Tab>
+    </Tabs>
+
+    If you also want to install translated messages, install the gettext tools:
+
+    <Tabs>
+      <Tab title="Debian / Ubuntu">
+        ```bash
+        sudo apt-get install gettext
+        ```
+      </Tab>
+      <Tab title="Fedora / RHEL / CentOS">
+        ```bash
+        sudo yum install gettext
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Build sudo-rs">
+    Clone the repository and run a release build:
+
+    ```bash
+    cargo build --release
+    ```
+
+    This produces the binary at `target/release/sudo`. The release profile strips debug symbols and enables link-time optimization for a smaller, hardened binary.
+  </Step>
+
+  <Step title="Set the setuid flag">
+    sudo-rs must be owned by root and have the setuid flag set in order to elevate privileges. Without this, the binary will not function:
+
+    ```bash
+    sudo chown root:root target/release/sudo
+    sudo chmod 4755 target/release/sudo
+    ```
+
+    Consult your operating system manual for the exact ownership and permission requirements on your platform. You typically want to install the binary to a system directory such as `/usr/local/bin`.
+  </Step>
+
+  <Step title="Create the sudoers file">
+    sudo-rs reads `/etc/sudoers-rs` if it exists, and falls back to `/etc/sudoers`. If neither file exists, create one. A minimal configuration looks like:
+
+    ```
+    Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+    %sudo ALL=(ALL:ALL) ALL
+    ```
+
+    Always use `visudo` to edit sudoers files — it validates syntax before saving and prevents you from locking yourself out.
+  </Step>
+
+  <Step title="Configure PAM">
+    sudo-rs always uses PAM and will refuse to run if PAM cannot be initialized. Create `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` with the appropriate content for your distribution.
+
+    On Debian and Ubuntu-based systems:
+
+    ```
+    session required pam_limits.so
+
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    On Fedora and Red Hat-based systems, the correct PAM configuration files are typically already installed. On FreeBSD, place these files in `/usr/local/etc/pam.d/` instead of `/etc/pam.d/`.
+
+    If you do not create these files, sudo-rs will either use a fallback PAM policy or refuse to run entirely.
+  </Step>
+</Steps>
+
+---
+
+## Feature flags
+
+sudo-rs exposes several optional features you can enable at build time with `--features`.
+
+### `pam-login`
+
+By default, sudo-rs uses the PAM service name `sudo` for all invocations. On Debian and Fedora systems it is customary to use the service name `sudo-i` when the `-i` / `--login` flag is passed. Enable this feature to match that behavior:
+
+```bash
+cargo build --release --features pam-login
+```
+
+<Note>
+Only enable `pam-login` if you know that original sudo uses `sudo-i` on your system. This is appropriate for Debian and Fedora, but not for Arch Linux.
+</Note>
+
+### `apparmor`
+
+Enables support for switching AppArmor profiles via `Defaults apparmor_profile` and the `APPARMOR_PROFILE` command modifier. This is useful on Debian and Ubuntu systems that have AppArmor enabled:
+
+```bash
+cargo build --release --features apparmor
+```
+
+### `gettext`
+
+Enables translated user-facing messages. You must also install the compiled translation files after building:
+
+```bash
+cargo build --release --features gettext
+```
+
+After building, install the translation files:
+
+```bash
+sudo make install-mo
+```
+
+This compiles each `po/<lang>.po` file and installs it to `/usr/share/locale/<lang>/LC_MESSAGES/sudo-rs.mo`. To install translations to a different location, set `LOCALEDIR` when running `make`:
+
+```bash
+sudo make install-mo LOCALEDIR=/usr/local/share/locale
+```
+
+### Combining feature flags
+
+You can enable multiple features in a single build:
+
+```bash
+cargo build --release --features pam-login,gettext
+```
+
+<Warning>
+Do not build with `--all-features`. The `do-not-use-all-features` and `dev` flags exist specifically to prevent this — the `dev` feature enables detailed logging to `/tmp` and compromises security.
+</Warning>

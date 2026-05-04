@@ -1,0 +1,122 @@
+---
+title: "visudo — Safely Edit the sudoers File"
+description: "visudo safely edits /etc/sudoers by locking the file, checking syntax before saving, and preventing simultaneous edits that could break sudo access."
+---
+
+`visudo` is the only safe way to edit `/etc/sudoers`. It locks the file to prevent simultaneous edits, opens your editor, and validates the syntax before writing any changes. If the file contains errors, `visudo` warns you and gives you the option to re-edit rather than saving a broken configuration that could lock you out of `sudo`.
+
+## Synopsis
+
+```bash
+visudo [-chqsV] [[-f] sudoers]
+```
+
+## Why you should always use visudo
+
+A syntax error in `/etc/sudoers` can prevent every user on the system from running `sudo` — including the administrator. `visudo` protects you by:
+
+- **Locking the file** so two people cannot edit it simultaneously.
+- **Validating syntax** before writing the updated file to disk.
+- **Keeping the original** if validation fails, so your system is never left with a broken configuration.
+
+<Warning>
+  Never edit `/etc/sudoers` directly with a text editor. Always use `visudo`. A single typo can lock every user out of sudo, requiring physical console access or single-user mode to recover.
+</Warning>
+
+## Options
+
+**`-c`, `--check`**
+
+Check the existing sudoers file (or the file specified with `-f`) for syntax errors without opening an editor. Exits with status `0` if the file is valid, or a non-zero status and an error message if problems are found. Use this in CI or deployment scripts to validate a configuration change before it goes live.
+
+**`-f` *sudoers*, `--file`=*sudoers***
+
+Edit *sudoers* instead of the default `/etc/sudoers`. Use this to create or validate files in `/etc/sudoers.d/` or to test a new configuration before making it active.
+
+**`-h`, `--help`**
+
+Show a help message and exit.
+
+**`-V`, `--version`**
+
+Display version information and exit.
+
+## Editor selection
+
+`visudo` selects your editor by checking the following sources in order:
+
+1. `SUDO_EDITOR` environment variable
+2. `VISUAL` environment variable
+3. `EDITOR` environment variable
+
+If none of these are set, `visudo` falls back to the `editor` option configured in the current `sudoers` file.
+
+To use a specific editor for a single `visudo` session, set `SUDO_EDITOR` before running the command:
+
+```bash
+SUDO_EDITOR=nano visudo
+```
+
+To make a preference permanent, set `EDITOR` or `VISUAL` in your shell profile:
+
+```bash
+export EDITOR=nano
+```
+
+## Validating without editing
+
+You can check whether a sudoers file is syntactically valid without opening an editor. This is useful in automated pipelines or before deploying a configuration change:
+
+```bash
+visudo -c
+```
+
+To validate an alternate file:
+
+```bash
+visudo -c -f /etc/sudoers.d/myconfig
+```
+
+`visudo -c` exits with `0` if the file is valid and with a non-zero status if it contains errors.
+
+## Exit status
+
+`visudo` exits with `0` on success (including when `-c` finds no errors). It exits with a non-zero status if a syntax error is found or if another error occurred.
+
+## Examples
+
+Edit the default `/etc/sudoers`:
+
+```bash
+visudo
+```
+
+Check the current sudoers file for syntax errors without editing:
+
+```bash
+visudo -c
+```
+
+Edit a file in `/etc/sudoers.d/`:
+
+```bash
+visudo -f /etc/sudoers.d/myconfig
+```
+
+Validate a drop-in file without editing:
+
+```bash
+visudo -c -f /etc/sudoers.d/myconfig
+```
+
+Use a specific editor for this session:
+
+```bash
+EDITOR=nano visudo
+```
+
+## See also
+
+- [sudo](/reference/sudo) — execute commands as another user
+- [sudoedit](/reference/sudoedit) — safely edit files with elevated privileges
+- [Sudoers file format](/reference/sudoers-format) — full syntax reference for `/etc/sudoers`

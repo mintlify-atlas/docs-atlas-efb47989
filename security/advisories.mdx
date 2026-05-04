@@ -1,0 +1,66 @@
+---
+title: "sudo-rs Security Advisories and CVE History"
+description: "Past security advisories for sudo-rs, audit findings, and a comparison to known CVEs in the original sudo that do not affect sudo-rs."
+---
+
+sudo-rs publishes all security advisories on its [GitHub security advisories page](https://github.com/trifectatechfoundation/sudo-rs/security/advisories). This page summarises the advisory history, audit findings, and a comparison to CVEs in the original sudo that do not affect sudo-rs.
+
+## Published advisories
+
+### Path traversal vulnerability (GHSA-2r3c-m6v7-9354)
+
+This vulnerability was discovered during the first Radically Open Security audit in August 2023. It is a path traversal issue that also affected original sudo. The finding was coordinated with Todd Miller and fixed in both projects simultaneously.
+
+Full details: [GHSA-2r3c-m6v7-9354](https://github.com/trifectatechfoundation/sudo-rs/security/advisories/GHSA-2r3c-m6v7-9354)
+
+### Information leak vulnerability
+
+An information leak vulnerability was discovered and responsibly reported by cybersecurity enthusiast [Sonia Zorba](https://www.zonia3000.net). The issue was fixed and publicly acknowledged.
+
+### All advisories
+
+The full list of published advisories, including any future ones, is maintained at:
+
+[https://github.com/trifectatechfoundation/sudo-rs/security/advisories](https://github.com/trifectatechfoundation/sudo-rs/security/advisories)
+
+## Security audits
+
+sudo-rs has been audited twice by [Radically Open Security](https://www.radicallyopensecurity.com), a Dutch non-profit security firm.
+
+<AccordionGroup>
+  <Accordion title="First audit — August 2023 (version 0.2.0)">
+    The audit found one vulnerability: the path traversal issue described above (GHSA-2r3c-m6v7-9354). The vulnerability also affected original sudo and was coordinated for simultaneous disclosure and remediation.
+
+    The audit report is available in the [`docs/audit`](https://github.com/trifectatechfoundation/sudo-rs/tree/main/docs/audit) directory of the repository.
+  </Accordion>
+  <Accordion title="Second audit — August 2025 (version 0.2.8)">
+    The second audit found no new vulnerabilities.
+
+    The audit report is available in the [`docs/audit`](https://github.com/trifectatechfoundation/sudo-rs/tree/main/docs/audit) directory of the repository.
+  </Accordion>
+</AccordionGroup>
+
+## CVEs in original sudo that do not affect sudo-rs
+
+A deliberate consequence of sudo-rs's reduced feature set is that several CVEs in the original sudo simply do not apply. The table below lists notable examples.
+
+| CVE | Description | Why sudo-rs is not affected |
+|-----|-------------|----------------------------|
+| CVE-2025-32463 | Privilege escalation via chroot | chroot functionality is not implemented in sudo-rs |
+| CVE-2025-32462 | Privilege escalation via `sudo -h ANY` | `-h` flag and host-based `ANY` matching are not implemented |
+| CVE-2023-22809 | `sudoedit` arbitrary file write | Unlikely due to Rust's expressiveness; sudo-rs does not use a stringly typed interface between its execution and policy modules |
+| CVE-2021-3156 "Baron Samedit" | Heap-based buffer overflow allowing full privilege escalation | Memory safety vulnerabilities of this class are structurally prevented by Rust |
+
+<Note>
+To date, no memory safety vulnerability has been found in sudo-rs.
+</Note>
+
+A full analysis of past sudo CVEs and their applicability to sudo-rs is maintained in [`docs/sudo-cve.md`](https://github.com/trifectatechfoundation/sudo-rs/blob/main/docs/sudo-cve.md) in the repository.
+
+## Collaboration with original sudo
+
+Several sudo-rs advisories required coordinated fixes in both sudo-rs and original sudo. The sudo-rs team works with Todd Miller, the maintainer of original sudo, on any cross-project vulnerabilities. This collaboration also led to the discovery and upstream fixing of multiple bugs in original sudo through the sudo-rs compliance testing framework.
+
+## Reporting a new vulnerability
+
+If you believe you have found a security issue in sudo-rs, see [Reporting Security Vulnerabilities](/security/reporting) for the responsible disclosure process.

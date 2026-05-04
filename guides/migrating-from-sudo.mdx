@@ -1,0 +1,122 @@
+---
+title: "Migrating from sudo to sudo-rs"
+description: "Understand what changes when switching from original sudo to sudo-rs, including unsupported features, behavior differences, and configuration adjustments."
+---
+
+sudo-rs is designed as a drop-in replacement for the most common uses of original sudo. In most configurations you will notice little difference beyond a slightly different password prompt. However, some settings behave differently by design, and a handful of features are not supported. This page documents every known difference so you can evaluate the impact before switching.
+
+## Behavior changes
+
+The items in this section still work in sudo-rs, but they behave differently from original sudo. In most cases the new behavior reflects a security-conscious default that many distributions already applied to their sudo packages.
+
+<Note>
+These changes are intentional. sudo-rs deliberately makes safer choices the default rather than requiring explicit opt-in.
+</Note>
+
+### Sudoers settings that are fixed or have new defaults
+
+The following `Defaults` settings in `/etc/sudoers` are either overridden or always active in sudo-rs. If your configuration relies on the original sudo behavior for any of these, you need to update your setup.
+
+| Setting | sudo-rs behavior |
+|---|---|
+| `use_pty` | Enabled by default (can be disabled). Original sudo made this opt-in until 2023. |
+| `env_reset` | Always enabled. Cannot be disabled. |
+| `visiblepw` | Always disabled. Cannot be enabled. |
+| `pwfeedback` | Enabled by default (can be disabled). Password characters are masked with asterisks. |
+| `verifypw` | Always `all`. The `listpw` setting is not used. |
+| `timestamp_type` | Always `tty`. Per-TTY credential caching is not configurable. |
+| `sudoedit_checkdir` | Always `on`. |
+| `sudoedit_follow` | Always `off`. |
+| `logfile` | Not supported. All logging goes through syslog. |
+
+<Warning>
+If your sudoers file sets `env_reset=off`, `visiblepw`, or `logfile`, these directives will be silently ignored by sudo-rs. Audit your `/etc/sudoers` before switching to confirm your intended logging and environment behavior is still in effect.
+</Warning>
+
+### Wildcard behavior in sudoers
+
+sudo-rs only supports wildcards (`*`) in *argument positions* and only as the **final argument** in a command rule. This prevents a common class of configuration mistakes where a wildcard inadvertently matches more than the author intended.
+
+For example, given the rule:
+
+```
+%sudo ALL = /sbin/fsck*
+```
+
+This works as expected — it allows `sudo fsck` and `sudo fsck_exfat`.
+
+```
+%sudo ALL = /sbin/service ntp *
+```
+
+This also works — it allows the user to control the `ntp` service with any trailing arguments.
+
+However, the following rule does **not** behave the same as in original sudo:
+
+```
+%sudo ALL = /bin/rm *.txt
+```
+
+<Warning>
+In sudo-rs, `%sudo ALL = /bin/rm *.txt` will **not** allow `sudo rm README.txt` or `sudo rm -rf /home .txt`. Wildcards in non-final argument positions are not supported. You will get an explicit parse error from `visudo` if you attempt to use a wildcard in an unsupported position.
+</Warning>
+
+### Authentication always uses PAM
+
+sudo-rs always uses PAM for authentication. Resource limits, umasks, and other session parameters must be configured through PAM, not through the sudoers file. Your system must have PAM configured correctly — see [PAM configuration](/configuration/pam) for details.
+
+### Sudoers file must be valid UTF-8
+
+sudo-rs requires that `/etc/sudoers` (or `/etc/sudoers-rs`) is encoded as valid UTF-8. Files with other encodings will be rejected.
+
+<Warning>
+If your sudoers file contains non-UTF-8 characters (for example, Latin-1 encoded comments), sudo-rs will refuse to parse it. Convert the file to UTF-8 before switching.
+</Warning>
+
+---
+
+## Unsupported features
+
+The following features from original sudo are not implemented in sudo-rs. In most cases you will receive a clear error if you try to use them. If a feature you rely on is missing, open a feature request on the [issue tracker](https://github.com/trifectatechfoundation/sudo-rs/issues).
+
+### Shell escape prevention (`INTERCEPT`)
+
+The `INTERCEPT` tag and related shell escape prevention mechanisms are not supported. sudo-rs does support `NOEXEC:` on Linux (using seccomp filtering), but `INTERCEPT` is not implemented on any platform.
+
+### LDAP sudoers storage (`sudoers.ldap`)
+
+Storing the sudoers policy in LDAP is not supported. sudo-rs reads only local sudoers files.
+
+### `cvtsudoers`
+
+The `cvtsudoers` utility for converting sudoers formats is not provided.
+
+### `sudo -E` (preserve environment)
+
+The `-E` / `--preserve-env` flag is not supported. This is intentional — original sudo's own documentation [discourages its use](https://www.sudo.ws/docs/troubleshooting/#why-does-sudo-modify-the-commands-environment). You can use `--preserve-env=VAR` to preserve individual variables selectively.
+
+<Note>
+If you rely on `sudo -E` to pass your full environment to privileged commands, consider using `--preserve-env=VAR1,VAR2` to explicitly name the variables you need instead.
+</Note>
+
+### Regular expressions in sudoers
+
+Matching commands using regular expressions in the sudoers file is not supported.
+
+### Sendmail integration
+
+sudo-rs does not send mail notifications. It will not attempt any network connections.
+
+### `NOEXEC:` on FreeBSD
+
+The `NOEXEC:` tag is supported on Linux using seccomp filtering. On FreeBSD, `NOEXEC:` cannot be implemented with the same guarantees and is therefore not supported.
+
+<Warning>
+If you depend on `NOEXEC:` for security policy enforcement and you are running FreeBSD, you cannot switch to sudo-rs without losing that protection.
+</Warning>
+
+---
+
+## What to do if a feature is missing
+
+sudo-rs is under active development. If a feature you need is not listed on our roadmap or you believe it should be prioritized, file a feature request on the [issue tracker](https://github.com/trifectatechfoundation/sudo-rs/issues). If you encounter a usability bug, report it there as well.

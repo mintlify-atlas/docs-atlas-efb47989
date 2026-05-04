@@ -1,0 +1,103 @@
+---
+title: "sudo-rs Security Model and Memory Safety"
+description: "How sudo-rs achieves memory safety through Rust, its reduced attack surface, PTY-based TTY hijacking prevention, and its two independent security audits."
+---
+
+sudo-rs is built on the principle that the safest code is code that cannot express certain classes of bugs. By rewriting sudo in Rust, the sudo-rs team eliminates entire categories of memory safety vulnerabilities by construction, while a deliberately reduced feature set shrinks the attack surface further. This page explains the security model in detail.
+
+## Memory safety through Rust
+
+Rust's ownership and borrowing system prevents the most dangerous classes of memory safety bugs at compile time. The following vulnerability types that have historically affected C-based sudo are structurally impossible in safe Rust:
+
+- **Buffer overflows** — the compiler enforces bounds checking on all slice and array accesses
+- **Heap corruption** — ownership rules prevent double-free and use-after-free conditions
+- **Use-after-free** — the borrow checker statically proves that no reference outlives the data it points to
+
+To date, no memory safety vulnerability has been found in sudo-rs.
+
+## The `unsafe` keyword
+
+Rust uses the `unsafe` keyword to mark code regions where the compiler cannot enforce its usual guarantees. If you run `grep unsafe` on the sudo-rs source, you will find several hundred occurrences — and that is by design.
+
+sudo-rs is a system utility that must interface with the operating system and C libraries. Functions like `setuid()` are inherently unsafe from Rust's perspective, and calling them requires an `unsafe` block. Most of the `unsafe` code in sudo-rs exists at exactly those seams between Rust and the OS.
+
+<Info>
+About half of all `unsafe` blocks in sudo-rs appear in unit test code, specifically written to test the unsafe parts of the implementation.
+</Info>
+
+For the remaining production `unsafe` code, sudo-rs enforces a strict process:
+
+- Every `unsafe` block is accompanied by a `// SAFETY:` comment explaining why it is sound
+- Every such comment is reviewed and vetted by at least two sudo-rs team members
+- Wherever possible, [Miri](https://github.com/rust-lang/miri) is used to test `unsafe` blocks for undefined behaviour
+
+The result: approximately **15,000 lines of production code**, of which **fewer than 350 lines are `unsafe`**. A few hundred lines of well-documented, vetted `unsafe` code is still far less than the hundreds of thousands of lines of C in the original sudo.
+
+## Reduced feature set as a security benefit
+
+sudo-rs deliberately omits features that add attack surface without broad practical value. Fewer code paths mean fewer places for bugs to hide.
+
+Notable intentional omissions include:
+
+- **No sendmail support** — sudo-rs will not send email under any circumstances
+- **No network connections** — sudo-rs never initiates any network connection
+- **No LDAP sudoers** — configuration is file-based only
+- **No chroot support** — the `chroot` functionality present in original sudo is not implemented
+- **No `sudo -h HOST`** — host-based `ANY` matching via the `-h` flag is not supported
+
+Two recent CVEs in original sudo were not applicable to sudo-rs precisely because of this reduced feature set:
+
+| CVE | Description | Why sudo-rs is not affected |
+|-----|-------------|----------------------------|
+| CVE-2025-32463 | chroot privilege escalation bug | chroot functionality is not implemented |
+| CVE-2025-32462 | `sudo -h ANY` host matching bug | `-h` flag and `ANY` host matching not implemented |
+
+Additionally, because Rust allows business logic to be expressed more precisely than C, it would have been highly unlikely for sudo-rs to have been susceptible to **CVE-2023-22809** (`sudoedit` any-file write), since sudo-rs does not use a "stringly typed" interface between its execution and policy modules.
+
+The classic **CVE-2021-3156 "Baron Samedit"** (a heap-based buffer overflow present in sudo from 2011 to 2021) is structurally not possible in Rust — memory safety prevents the uncontrolled overflow that made it exploitable.
+
+## PTY support and TTY hijacking prevention
+
+sudo-rs enables `use_pty` by default. When a user runs a command through sudo inside a terminal, sudo-rs allocates a pseudo-terminal (PTY) and runs the command inside it, rather than attaching it directly to the user's TTY. This prevents a class of TTY hijacking attacks where an unprivileged process manipulates terminal state to interfere with a privileged session.
+
+This protection is on by default. You can disable it with `Defaults !use_pty` in your sudoers file, though doing so is not recommended unless your threat model explicitly allows it.
+
+## NOEXEC support on Linux
+
+On Linux, sudo-rs implements `NOEXEC` using seccomp filtering rather than the `LD_PRELOAD`-based interception used by original sudo. Seccomp filtering intercepts the relevant syscalls at the kernel level, providing stronger guarantees that are not bypassable by manipulating the dynamic linker environment.
+
+<Note>
+On FreeBSD, `NOEXEC` is not supported because the same level of kernel-enforced guarantees cannot be provided with the available mechanisms on that platform.
+</Note>
+
+## Compliance testing framework
+
+sudo-rs maintains an extensive integration test suite that compares the behaviour of sudo-rs against original sudo. Tests run commands inside Docker containers with a specified machine configuration, invoke both implementations, and verify that the results are equivalent.
+
+This framework has two purposes:
+
+1. **Correctness** — it proves that sudo-rs is a drop-in replacement for common use cases
+2. **Cross-project quality** — during development, this testing discovered multiple bugs in original sudo that were reported to Todd Miller and promptly fixed
+
+The compliance tests run on both Linux and FreeBSD.
+
+## Security audits
+
+sudo-rs has been audited twice by [Radically Open Security](https://www.radicallyopensecurity.com), a Dutch non-profit security firm.
+
+<AccordionGroup>
+  <Accordion title="First audit — August 2023 (version 0.2.0)">
+    The first audit found a path traversal vulnerability ([GHSA-2r3c-m6v7-9354](https://github.com/trifectatechfoundation/sudo-rs/security/advisories/GHSA-2r3c-m6v7-9354)) that also affected original sudo. The finding was coordinated with Todd Miller and fixed in both projects.
+  </Accordion>
+  <Accordion title="Second audit — August 2025 (version 0.2.8)">
+    The second audit found no new vulnerabilities.
+  </Accordion>
+</AccordionGroup>
+
+Audit reports are available in the [`docs/audit`](https://github.com/trifectatechfoundation/sudo-rs/tree/main/docs/audit) directory of the repository.
+
+## Coordinated Vulnerability Disclosure
+
+sudo-rs follows the principle of [Coordinated Vulnerability Disclosure](https://certcc.github.io/CERT-Guide-to-CVD/tutorials/cvd_in_a_nutshell/), the same policy used by original sudo. When a valid vulnerability is reported, it is fixed and a security advisory is published before the details are disclosed publicly. If a report does not meet the bar for a security vulnerability, it is moved to the public issue tracker.
+
+To report a vulnerability, see [Reporting Security Vulnerabilities](/security/reporting).

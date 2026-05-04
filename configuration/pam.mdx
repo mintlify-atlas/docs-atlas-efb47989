@@ -1,0 +1,202 @@
+---
+title: "PAM Authentication Setup for sudo-rs"
+description: "sudo-rs exclusively uses PAM for authentication. Learn how to configure /etc/pam.d/sudo and /etc/pam.d/sudo-i for your Linux distribution."
+---
+
+sudo-rs uses PAM (Pluggable Authentication Modules) exclusively for all authentication. There is no fallback to `/etc/passwd` or any other authentication method. This means your system must have a working PAM configuration for sudo-rs before it will authenticate users. If PAM is not configured correctly, sudo-rs will refuse to run.
+
+## PAM service names
+
+sudo-rs authenticates using the PAM service name `sudo`. This corresponds to the file `/etc/pam.d/sudo` on most Linux systems.
+
+When you invoke sudo with the `-i` or `--login` flag and sudo-rs is built with the `pam-login` feature (which is enabled in the pre-compiled binaries), it uses the service name `sudo-i` instead. This corresponds to `/etc/pam.d/sudo-i`.
+
+<Note>
+The `pam-login` feature (enabling the `sudo-i` service name) is enabled in all pre-compiled sudo-rs binaries. If you build from source without `--features pam-login`, only the `sudo` service name is used for all invocations.
+</Note>
+
+## Required PAM configuration files
+
+You need to create two files:
+
+- `/etc/pam.d/sudo` — used for all regular `sudo` invocations
+- `/etc/pam.d/sudo-i` — used when running `sudo -i` or `sudo --login`
+
+If either file is missing and sudo-rs tries to use that service name, sudo-rs will refuse to run.
+
+## Configuration by distribution
+
+<Tabs>
+  <Tab title="Debian / Ubuntu">
+    On Debian and Ubuntu, PAM uses a modular include system. Create both files with the following content:
+
+    ```pam title="/etc/pam.d/sudo"
+    session    required   pam_limits.so
+
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    ```pam title="/etc/pam.d/sudo-i"
+    session    required   pam_limits.so
+
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    The `pam_limits.so` module must come before the `@include` lines to ensure resource limits are applied. The included `common-*` files are managed by your distribution and already configured for standard password authentication.
+
+    <Tip>
+    On Ubuntu 25.10 (Questing Quokka), sudo-rs is installed by default and these files are already set up for you. You only need to create them manually when installing from a pre-compiled binary or building from source.
+    </Tip>
+  </Tab>
+  <Tab title="Fedora / RHEL">
+    On Fedora, CentOS, and other Red Hat-based systems, the PAM configuration for sudo is typically installed automatically as part of the sudo or sudo-rs package.
+
+    If you need to create the files manually, Fedora uses a different include syntax:
+
+    ```pam title="/etc/pam.d/sudo"
+    #%PAM-1.0
+    auth       include      system-auth
+    account    include      system-auth
+    password   include      system-auth
+    session    optional     pam_keyinit.so revoke
+    session    required     pam_limits.so
+    session    include      system-auth
+    ```
+
+    ```pam title="/etc/pam.d/sudo-i"
+    #%PAM-1.0
+    auth       include      sudo
+    account    include      sudo
+    password   include      sudo
+    session    include      sudo
+    ```
+
+    Check whether these files already exist before creating them:
+
+    ```bash
+    ls /etc/pam.d/sudo /etc/pam.d/sudo-i
+    ```
+  </Tab>
+  <Tab title="FreeBSD">
+    On FreeBSD, PAM configuration files are stored in `/usr/local/etc/pam.d/` rather than `/etc/pam.d/`.
+
+    ```pam title="/usr/local/etc/pam.d/sudo"
+    auth       include      system
+    account    include      system
+    session    include      system
+    ```
+
+    ```pam title="/usr/local/etc/pam.d/sudo-i"
+    auth       include      system
+    account    include      system
+    session    include      system
+    ```
+
+    If you installed sudo-rs from the FreeBSD ports tree using `pkg install sudo-rs`, these files may already be present.
+  </Tab>
+</Tabs>
+
+## What happens without PAM configuration
+
+If sudo-rs cannot find or initialize its PAM service, it will print an error and refuse to run:
+
+```
+sudo: PAM initialization failed
+```
+
+This is a hard failure — sudo-rs will not fall back to any other authentication mechanism. Make sure the PAM files exist and are readable before switching to sudo-rs.
+
+## Resource limits with pam_limits.so
+
+The `pam_limits.so` module configures per-user resource limits (such as maximum open file descriptors, maximum processes, and memory limits) when a user authenticates. sudo-rs relies on PAM to apply these limits — the sudoers file does not have its own resource limit settings.
+
+Limits are defined in `/etc/security/limits.conf` or in files under `/etc/security/limits.d/`:
+
+```bash title="/etc/security/limits.conf"
+# username  type   limit-type  value
+alice       hard   nofile      65536
+deploy      soft   nproc       512
+@developers hard   memlock     unlimited
+```
+
+For these limits to take effect under sudo, the `pam_limits.so` line must be present in your `/etc/pam.d/sudo` file.
+
+## Alternative authentication via PAM modules
+
+Because sudo-rs delegates all authentication to PAM, you can use any PAM module your system supports. This includes alternatives to password authentication without any changes to sudo-rs itself.
+
+<AccordionGroup>
+  <Accordion title="Fingerprint authentication via fprintd">
+    On systems with a fingerprint reader and `fprintd` installed, you can add fingerprint support by including the fingerprint PAM module before password authentication:
+
+    ```pam title="/etc/pam.d/sudo"
+    session    required   pam_limits.so
+
+    auth       sufficient pam_fprintd.so
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    With `sufficient`, PAM succeeds if the fingerprint scan succeeds, and falls back to password authentication if it fails or is unavailable.
+  </Accordion>
+  <Accordion title="TOTP / two-factor authentication">
+    The `pam_google_authenticator` module or `pam_oath` can be used to require a TOTP code in addition to a password:
+
+    ```pam title="/etc/pam.d/sudo"
+    session    required   pam_limits.so
+
+    auth       required   pam_google_authenticator.so nullok
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    Configure the PAM module separately per user. The `nullok` flag allows users who have not enrolled their TOTP key to authenticate with password only.
+  </Accordion>
+  <Accordion title="Disabling password authentication">
+    To allow a user or group to run sudo without any authentication (relying entirely on sudoers `NOPASSWD:` rules), you can use `pam_permit.so`. This is unusual and should be used carefully:
+
+    ```pam title="/etc/pam.d/sudo"
+    session    required   pam_limits.so
+
+    auth       sufficient pam_permit.so
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    A better approach is to use `NOPASSWD:` in the sudoers file for specific commands rather than bypassing PAM entirely.
+  </Accordion>
+</AccordionGroup>
+
+## Verifying PAM configuration
+
+After creating or modifying your PAM configuration, verify that sudo-rs can authenticate correctly:
+
+<Steps>
+  <Step title="Test a simple sudo command">
+    ```bash
+    sudo echo "PAM is working"
+    ```
+    If PAM is not configured, this will fail with an initialization error rather than a password prompt.
+  </Step>
+  <Step title="Test sudo -i (login shell)">
+    ```bash
+    sudo -i echo "sudo-i PAM is working"
+    ```
+    This tests the `sudo-i` PAM service separately.
+  </Step>
+  <Step title="Check syslog for errors">
+    PAM errors are logged via syslog. Check your system log if authentication fails unexpectedly:
+    ```bash
+    journalctl -t sudo --since "5 minutes ago"
+    # or on systems without journald:
+    tail -n 50 /var/log/auth.log
+    ```
+  </Step>
+</Steps>

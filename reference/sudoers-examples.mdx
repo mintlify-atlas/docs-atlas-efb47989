@@ -1,0 +1,436 @@
+---
+title: "sudoers Configuration Examples for sudo-rs"
+description: "Practical sudoers configuration examples for sudo-rs covering common use cases: user access, group policies, NOPASSWD rules, and command restrictions."
+---
+
+The following examples cover the most common sudoers configurations you will encounter when working with sudo-rs. Each example includes comments explaining the intent, and all examples are compatible with sudo-rs. Always edit your sudoers file with `visudo` to validate syntax before saving.
+
+<Warning>
+Always use `visudo` to edit `/etc/sudoers` or any file under `/etc/sudoers.d/`. A syntax error can lock you out of sudo entirely.
+</Warning>
+
+## Basic user and group access
+
+### Allow a user to run any command
+
+Grant a single user full sudo access on any host:
+
+```sudoers
+# alice can run any command as any user on any host
+alice  ALL=(ALL:ALL)  ALL
+```
+
+The format is `who where=(as_user:as_group) commands`. Using `ALL` in each position means "any host, any user, any group, any command."
+
+### Allow root to run any command
+
+This entry is present in most default sudoers files:
+
+```sudoers
+# root can always run everything
+root  ALL=(ALL:ALL)  ALL
+```
+
+### Allow a group to run any command
+
+Prefix the group name with `%` to reference a system group:
+
+```sudoers
+# Members of the sudo group can run any command as any user
+%sudo  ALL=(ALL:ALL)  ALL
+
+# Members of the wheel group (common on Red Hat-based systems)
+%wheel  ALL=(ALL:ALL)  ALL
+```
+
+---
+
+## NOPASSWD rules
+
+### Allow a user to run all commands without a password
+
+```sudoers
+# alice never needs to enter a password
+alice  ALL=(ALL:ALL)  NOPASSWD: ALL
+```
+
+### Allow a group to run without a password
+
+```sudoers
+# Members of the sudo group skip the password prompt
+%sudo  ALL=(ALL:ALL)  NOPASSWD: ALL
+```
+
+### NOPASSWD for a specific command only
+
+```sudoers
+# alice can restart nginx without a password, but other commands still require one
+alice  ALL=(root)  NOPASSWD: /usr/bin/systemctl restart nginx
+```
+
+### Mix NOPASSWD and PASSWD in one rule
+
+The `NOPASSWD:` and `PASSWD:` tags apply to all subsequent commands in the list until the opposite tag appears:
+
+```sudoers
+# No password for kill and ls, but password required for lprm
+queen  ALL=(root)  NOPASSWD: /bin/kill, /bin/ls, PASSWD: /usr/bin/lprm
+```
+
+---
+
+## Running as a specific user or group
+
+### Allow running as a specific user
+
+```sudoers
+# alice can run psql as the postgres user
+alice  ALL=(postgres)  /usr/bin/psql
+```
+
+To invoke this:
+
+```bash
+sudo -u postgres psql
+```
+
+### Allow running with a specific group
+
+```sudoers
+# tcm can use modem tools with the dialer group set
+tcm  ALL=(:dialer)  /usr/bin/tip, /usr/bin/cu, /usr/local/bin/minicom
+```
+
+To invoke this:
+
+```bash
+sudo -g dialer /usr/bin/cu
+```
+
+### Allow multiple target users
+
+```sudoers
+# alan can run any command as root or bin, with group operator or system
+alan  ALL=(root, bin : operator, system)  ALL
+```
+
+---
+
+## Restricting to specific commands
+
+### Allow only specific commands
+
+```sudoers
+# bob can only view logs — nothing else
+bob  ALL=(root)  /usr/bin/journalctl, /bin/cat /var/log/*
+```
+
+### Allow a directory of commands
+
+A path ending in `/` allows the user to run any file directly in that directory (not recursively):
+
+```sudoers
+# carol can run anything in /usr/local/scripts/
+carol  ALL=(root)  /usr/local/scripts/
+```
+
+### Restrict to specific arguments
+
+When you specify arguments, the user must supply exactly those arguments:
+
+```sudoers
+# dave can only restart the ntp service, not start/stop/enable/etc.
+dave  ALL=(root)  /usr/bin/systemctl restart ntp
+```
+
+Use `""` to allow the command only with no arguments:
+
+```sudoers
+# Only allow ls with no arguments
+alice  ALL=(root)  /bin/ls ""
+```
+
+Use `*` as the final argument to allow any trailing arguments:
+
+```sudoers
+# Allow controlling any service
+%ops  ALL=(root)  /usr/bin/systemctl restart *
+```
+
+---
+
+## Using aliases
+
+Aliases make large sudoers files easier to maintain by grouping related users, hosts, and commands.
+
+### User_Alias and Cmnd_Alias
+
+```sudoers
+# Define groups of users
+User_Alias  ADMINS    = alice, bob, %sysadmins
+User_Alias  OPERATORS = carol, dave
+
+# Define groups of commands
+Cmnd_Alias  SERVICES  = /usr/bin/systemctl start *, \
+                        /usr/bin/systemctl stop *, \
+                        /usr/bin/systemctl restart *, \
+                        /usr/bin/systemctl status *
+Cmnd_Alias  REBOOT    = /sbin/reboot, /sbin/shutdown
+Cmnd_Alias  NETWORK   = /sbin/ip, /sbin/ifconfig, /sbin/iptables
+
+# Grant privileges using aliases
+ADMINS     ALL=(ALL:ALL)  ALL
+OPERATORS  ALL=(root)     SERVICES, REBOOT, NETWORK
+```
+
+### Runas_Alias
+
+```sudoers
+# Define which users commands may be run as
+Runas_Alias  DB_USERS = postgres, mysql
+
+# Allow dba group to run database commands as any DB user
+%dba  ALL=(DB_USERS)  /usr/bin/psql, /usr/bin/mysql
+```
+
+### Host_Alias
+
+```sudoers
+# Define groups of hosts
+Host_Alias  WEBSERVERS = web1, web2, web3
+Host_Alias  DBSERVERS  = db1, db2
+
+# Scope privileges to specific servers
+%webops  WEBSERVERS=(root)  /usr/bin/systemctl restart nginx
+%dbops   DBSERVERS=(postgres)  /usr/bin/psql
+```
+
+### Multiple aliases on one line
+
+You can define multiple aliases of the same type on one line, separated by `:`:
+
+```sudoers
+Cmnd_Alias  NETWORK = /sbin/ip, /sbin/ifconfig : FIREWALL = /sbin/iptables, /sbin/nftables
+```
+
+---
+
+## Webserver and service management
+
+### Reload nginx without a password
+
+```sudoers
+# The deploy user can reload nginx for zero-downtime deployments
+deploy  ALL=(root)  NOPASSWD: /usr/bin/systemctl reload nginx
+```
+
+### Full service management for an ops group
+
+```sudoers
+Cmnd_Alias  WEBSERVER = /usr/bin/systemctl start nginx, \
+                        /usr/bin/systemctl stop nginx, \
+                        /usr/bin/systemctl restart nginx, \
+                        /usr/bin/systemctl reload nginx, \
+                        /usr/bin/systemctl status nginx
+
+%webops  ALL=(root)  NOPASSWD: WEBSERVER
+```
+
+---
+
+## sudoedit for safe file editing
+
+`sudoedit` (or `sudo -e`) lets users edit files as root without directly running an editor as root. The file is copied to a temporary location, edited with the user's preferred editor, then copied back. Use this instead of `sudo vim /etc/file`.
+
+```sudoers
+# Allow alice to edit the nginx configuration
+alice  ALL=(root)  sudoedit /etc/nginx/nginx.conf
+
+# Allow editing any file in /etc/nginx/
+alice  ALL=(root)  sudoedit /etc/nginx/*
+
+# Allow editing a specific set of files
+Cmnd_Alias  EDIT_CONFIGS = sudoedit /etc/nginx/nginx.conf, \
+                           sudoedit /etc/hosts, \
+                           sudoedit /etc/resolv.conf
+
+%netops  ALL=(root)  EDIT_CONFIGS
+```
+
+<Note>
+`sudoedit` must be specified without a path. Using `/usr/bin/sudoedit` in the sudoers file does not grant sudoedit access — it would be treated as a regular command.
+</Note>
+
+---
+
+## Defaults settings
+
+### Recommended baseline Defaults
+
+```sudoers
+## Use a hardcoded PATH instead of the user's PATH.
+## This prevents privilege escalation via PATH manipulation.
+Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+
+## Run commands in a pseudo-terminal to prevent terminal injection.
+## This is on by default in sudo-rs; shown here for clarity.
+# Defaults use_pty
+
+## Show asterisks when typing password (on by default in sudo-rs).
+## Uncomment to restore the silent prompt.
+# Defaults !pwfeedback
+
+## Preserve editor variables for visudo only.
+Defaults!/usr/sbin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"
+```
+
+### Disabling the PTY for specific targets
+
+```sudoers
+## Commands run as root use the PTY by default.
+## Disable it for root if you need raw terminal access.
+Defaults>root !use_pty
+```
+
+### Adjusting the credential cache timeout
+
+```sudoers
+## Always require a password (no credential caching)
+Defaults timestamp_timeout=0
+
+## Cache credentials for 30 minutes
+Defaults timestamp_timeout=30
+
+## Per-user override: require a password every time for the deploy user
+Defaults:deploy timestamp_timeout=0
+```
+
+### Preserving environment variables
+
+```sudoers
+## Pass the SSH agent socket through to privileged commands
+Defaults env_keep += "SSH_AUTH_SOCK"
+
+## Pass all SSH_* variables (useful for forwarded agents)
+# Defaults env_keep += "SSH_*"
+```
+
+---
+
+## Drop-in files with @includedir
+
+The `@includedir` directive lets you split your sudoers configuration into separate files, which is particularly useful for package-managed configurations:
+
+```sudoers
+## Main sudoers file
+Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+
+root   ALL=(ALL:ALL)  ALL
+%sudo  ALL=(ALL:ALL)  ALL
+
+## Read additional rules from /usr/etc/sudoers.d
+@includedir /usr/etc/sudoers.d
+```
+
+A drop-in file under `/usr/etc/sudoers.d/` might look like:
+
+```sudoers
+## /usr/etc/sudoers.d/50_myapp
+## Installed by myapp package manager
+
+# Allow the myapp service account to manage its own process
+myapp  ALL=(root)  NOPASSWD: /usr/bin/systemctl restart myapp, \
+                              /usr/bin/systemctl stop myapp
+```
+
+<Tip>
+Use leading zeros in drop-in file names to control parse order. Lexical sorting means `10_foo` is parsed before `9_bar`, so name files `01_`, `02_`, `10_`, etc. to get predictable ordering.
+</Tip>
+
+<Warning>
+Files under `@includedir` are skipped if their names end in `~` or contain a `.` character. Name your drop-in files without dots — use underscores instead (for example, `50_myapp`, not `50.myapp`).
+</Warning>
+
+---
+
+## Wildcard usage
+
+### Correct wildcard usage
+
+Wildcards are supported in path names and as the final command-line argument only:
+
+```sudoers
+## Wildcard in path name: allows fsck, fsck_exfat, etc.
+Cmnd_Alias  FSCK = /sbin/fsck*
+
+## Wildcard as the final argument: allows any service name
+%ops  ALL=(root)  /usr/bin/systemctl restart *
+%ops  ALL=(root)  /sbin/service ntp *
+```
+
+### Common wildcard mistakes
+
+<Warning>
+Wildcards in non-final argument positions are not supported in sudo-rs. The following rules will not work as intended and `visudo` will report a parse error:
+
+```sudoers
+# WRONG — wildcard is not in final position
+%ops  ALL=(root)  /bin/rm *.txt
+
+# WRONG — wildcard in the middle of arguments
+%ops  ALL=(root)  /bin/cp * /tmp/
+```
+
+If you need to allow `rm` on specific file types, specify the files explicitly or use a script that performs the operation with appropriate validation.
+</Warning>
+
+---
+
+## Complete example file
+
+This is a practical starting-point sudoers file based on the sudo-rs example configuration:
+
+```sudoers
+## sudoers file.
+##
+## This file SHOULD be edited with the 'visudo' command as root.
+## Failure to use 'visudo' may result in syntax or file permission errors
+## that prevent sudo from running.
+
+## Defaults specification
+##
+## Preserve editor environment variables for visudo.
+## To preserve these for all commands, remove the "!visudo" qualifier.
+Defaults!/usr/sbin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"
+##
+## Use a hard-coded PATH instead of the user's to find commands.
+## This also helps prevent poorly written scripts from running
+## arbitrary commands under sudo.
+Defaults secure_path="/usr/sbin:/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+##
+## Uncomment this to allow commands run by sudo to see the
+## environment variables set by sshd(8).
+# Defaults env_keep += "SSH_*"
+##
+## Uncomment to disable "use_pty" when running commands as root.
+## Commands run as non-root users will run in a pseudo-terminal,
+## not the user's own terminal, to prevent command injection.
+# Defaults>root !use_pty
+##
+## Uncomment if the historical silent password prompt is desired
+# Defaults !pwfeedback
+
+### User privilege specifications
+
+## Allow root to execute any command
+root ALL=(ALL:ALL) ALL
+
+## Allow members of group sudo to execute any command
+%sudo	ALL=(ALL:ALL) ALL
+
+## Same thing without a password
+# %sudo ALL=(ALL:ALL) NOPASSWD: ALL
+
+## Read drop-in files from /usr/etc/sudoers.d
+@includedir /usr/etc/sudoers.d
+```

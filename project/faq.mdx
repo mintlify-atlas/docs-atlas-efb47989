@@ -1,0 +1,129 @@
+---
+title: "sudo-rs Frequently Asked Questions"
+description: "Answers to common questions about sudo-rs: memory safety, compatibility, comparisons with doas and run0, audits, contributions, and operating system support."
+---
+
+This page collects answers to the most common questions about sudo-rs — what it is, who maintains it, how it compares to alternatives, and whether it is right for your environment.
+
+<AccordionGroup>
+  <Accordion title="Who is behind sudo-rs?">
+    sudo-rs was originally started as a project by [ISRG](https://www.memorysafety.org), run by [Tweede golf](https://www.tweedegolf.com) and [Ferrous Systems](https://www.ferrous-systems.de). It is now owned and maintained by the non-profit [Trifecta Tech Foundation](https://trifectatech.org).
+
+    The current sudo-rs team:
+
+    - **Marc Schoolderman** (core team) — academic background in formal verification of software correctness
+    - **Björn Baron** (core team) — [active contributor](https://www.rust-lang.org/governance/teams/compiler) to the Rust compiler
+    - **Ruben Nijveld** — maintainer of the Rust implementation of the [NTP, NTS and PTP protocols](https://github.com/pendulum-project)
+    - **Christian Poveda** — contributor to [bindgen](https://github.com/rust-lang/rust-bindgen), [Miri](https://github.com/rust-lang/miri), and others
+    - **Jorge Aparicio** — contributor to widely used Rust crates such as [heapless](https://crates.io/crates/heapless) and [cast](https://crates.io/crates/cast)
+  </Accordion>
+
+  <Accordion title="What will I notice if I switch to sudo-rs?">
+    In most cases, not that much. Your password prompt will look different.
+
+    If you have a highly specialized configuration, you may notice that some features are missing. This can be by design — for example, sudo-rs does not send email or initiate any form of network connection — or it may be an oversight. This should not happen with default configurations, so if it does affect you, you should have a good chance of diagnosing the necessary change.
+
+    If you think a feature is missing and it is not on the roadmap, or should be prioritised higher, file a feature request on the [GitHub issue tracker](https://github.com/trifectatechfoundation/sudo-rs/issues).
+  </Accordion>
+
+  <Accordion title="What is the advantage of rewriting sudo in Rust?">
+    Three main reasons:
+
+    1. **Memory safety.** In C, a programmer must check at every turn that memory is being used correctly. Rust tracks data allocation at compile time and performs runtime checks to prevent the worst outcomes when mistakes do happen.
+
+    2. **Higher-level abstractions.** Rust can be used as a systems language like C, but it also facilitates programming at a much higher level of abstraction. Parts of the business logic of sudo-rs are implemented using `enum` types, chained Rust iterators, and `Option`/`Result` types. To achieve the same thing in C, a programmer would need to explicitly implement the underlying logic themselves — and that added complexity is where bugs can thrive.
+
+    3. **A rewrite is a rethink.** Every realistic piece of software has code paths that are seldom exercised. Bugs can lurk there undiscovered for years. If some code paths are seldom executed, why include them at all? This is the lesson that OpenBSD's `doas` teaches.
+  </Accordion>
+
+  <Accordion title="Why are you replacing a battle-tested utility?">
+    "Battle tested" is only true for the most common usage scenarios — COBOL could also be described as battle tested. And since sudo-rs is a derived work of original sudo, it also benefits from that battle-tested-ness; for example, the sudo-rs team has [studied past CVEs](https://github.com/trifectatechfoundation/sudo-rs/blob/main/docs/sudo-cve.md) to avoid repeating them.
+
+    What is accurate to say is that Todd Miller, the maintainer of sudo, has been battle tested. He has had the job of maintaining sudo for many years, and many millions of people benefit from this. sudo-rs gives you more freedom to choose which implementation to use — it does not replace Todd Miller's sudo.
+  </Accordion>
+
+  <Accordion title="If I do `grep unsafe`, why do I find hundreds of occurrences?">
+    Because they are necessary.
+
+    The `unsafe` keyword is part of Rust's memory safety design. The most important thing it allows is dereferencing raw pointers and calling functions marked as `unsafe`, such as those found in the C library. Because sudo-rs is a system utility, it must interface with the operating system and system libraries written in C. Most `unsafe` code in sudo-rs lives at those seams — a prime example is the `setuid()` function itself.
+
+    About half of the `unsafe` blocks appear in unit test code, used to test the unsafe parts. For the other half, every `unsafe` block is accompanied by a `SAFETY` specification that has been vetted by at least two sudo-rs team members.
+
+    Wherever possible, sudo-rs uses [Miri](https://github.com/rust-lang/miri) to test `unsafe` blocks for undefined behaviour. A few hundred lines of well-documented `unsafe` code is still far less than hundreds of thousands of lines of C.
+  </Accordion>
+
+  <Accordion title="What operating systems does sudo-rs support?">
+    sudo-rs is fully supported on reasonably modern Linux systems and on FreeBSD.
+
+    There are some small differences between platforms. For example, `NOEXEC:` is not supported on FreeBSD, since it cannot be implemented with the same level of guarantees as on Linux. The compliance testing framework that compares sudo-rs to sudo is also executed on both platforms.
+
+    In the future, the team would also like to support macOS and NetBSD, but other tasks have been prioritised for now. Patches are welcome.
+  </Accordion>
+
+  <Accordion title="What about doas?">
+    On OpenBSD, doas is great and sudo-rs has taken inspiration from it. But it was written specifically for OpenBSD.
+
+    On Linux it is available as the OpenDoas port, which requires quite a bit of glue code (some of which is actually taken directly from Todd Miller's sudo) and still uses over 5,000 lines of C. It also does not come with an automated test suite. OpenDoas has an unresolved CVE related to TTY hijacking — an attack scenario that sudo-rs, sudo, util-linux's su, and systemd's run0 all have remedies for.
+
+    For a size comparison: sudo-rs is around 40,000 lines of Rust code, of which 25,000 are test code, leaving around 15,000 lines of production code (fewer than 350 of which are `unsafe`). Original sudo is over 180,000 lines of C. OpenDoas is ~5,000 lines of C. On that spectrum, sudo-rs is much closer to doas than to original sudo.
+
+    Switching to doas would also require rewriting your sudoers configuration in the doas format, which is not always possible.
+  </Accordion>
+
+  <Accordion title="What about run0?">
+    run0 is a tool added to systemd in version 256 that serves a similar purpose to sudo. Its main aim is to offer controlled privilege escalation without requiring the SUID flag on binaries, by functioning as a convenient interface to systemd functionality. It is controlled by a security policy implemented through polkit.
+
+    There are trade-offs compared to sudo-rs:
+
+    - systemd is written in C, so it cannot take advantage of Rust's memory safety features or higher-level abstractions.
+    - polkit uses configuration files that are small JavaScript programs — more complex and error-prone to write than `/etc/sudoers` or `doas` configurations. A JavaScript interpreter is not simple software.
+    - sudo-rs can more easily be ported to other platforms (FreeBSD, for example).
+    - run0 does not have `sudoedit`.
+  </Accordion>
+
+  <Accordion title="Are there actual memory safety vulnerabilities in the original sudo?">
+    Yes. Memory safety vulnerabilities in sudo are listed by Todd Miller on [sudo.ws/security/advisories](https://www.sudo.ws/security/advisories/). They include multiple buffer overflows, heap overflows, and double-free bugs.
+
+    A notable example is "Baron Samedit" (CVE-2021-3156), discovered by Qualys in 2021, which caused uncontrolled privilege escalation. The bug was present in sudo between 2011 and 2021 — ten years. CISA includes it in its list of [commonly exploited vulnerabilities of 2021](https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-117a).
+
+    A [memory safety vulnerability](https://nvd.nist.gov/vuln/detail/cve-2021-4034) (CVE-2021-4034) was also discovered in `pkexec`, another sudo-like program.
+
+    Memory safety bugs in sudo have the potential to dramatically amplify the impact of bugs in other software — for example, a minor vulnerability in a web server combined with an exploitable sudo on the same machine can result in full system compromise.
+  </Accordion>
+
+  <Accordion title="Has sudo-rs been audited?">
+    Twice, by [Radically Open Security](https://www.radicallyopensecurity.com).
+
+    - **August 2023** (version 0.2.0): Uncovered [a path traversal vulnerability](https://github.com/trifectatechfoundation/sudo-rs/security/advisories/GHSA-2r3c-m6v7-9354) that also affected original sudo.
+    - **2025** (version 0.2.8): Found no new vulnerabilities.
+
+    Additionally, an information leak vulnerability was discovered by cybersecurity enthusiast [Sonia Zorba](https://www.zonia3000.net). The audit reports are available in the [docs/audit](https://github.com/trifectatechfoundation/sudo-rs/tree/main/docs/audit) directory of the repository.
+  </Accordion>
+
+  <Accordion title="Is there a reason NOT to switch to sudo-rs?">
+    Certainly. sudo-rs does not support:
+
+    - Sending mail
+    - Storing the sudoers file in LDAP
+    - Matching commands using regular expressions
+    - The INTERCEPT mechanism for preventing shell escapes
+
+    If your workflow depends on any of these features, you may need to stick with original sudo. Also, original sudo is highly portable and runs on a very diverse set of operating systems. sudo-rs is only available for Linux and FreeBSD.
+
+    There may also be socio-economic reasons. In highly conservative environments, original sudo may be preferred for its long history and widespread acceptance. The good news is that original sudo is still being actively maintained. All sudo-rs does is give you more freedom to choose.
+  </Accordion>
+
+  <Accordion title="What is the test framework?">
+    To ensure compatibility with original sudo, sudo-rs has an extensive set of integration tests. Each test constructs a specified machine configuration inside a Docker container, runs a command with original sudo, runs the same command with sudo-rs, and checks whether the results are equivalent.
+
+    This ensures that code paths are tested that are hard to cover with unit tests alone, and it demonstrates that sudo-rs is a drop-in replacement for many cases. Several surprising original sudo behaviours were discovered while developing this framework — most turned out to be bugs in original sudo that were promptly fixed by Todd Miller after being reported.
+
+    For a detailed account, read the blog post by sudo-rs engineer Jorge Aparicio: [Testing sudo-rs](https://ferrous-systems.com/blog/testing-sudo-rs/).
+  </Accordion>
+
+  <Accordion title="Can I contribute to sudo-rs?">
+    Yes. The newer codebase, written in a safer language, actually lends itself well to outside contributions. Multiple features and bug fixes in sudo-rs have already been contributed by external contributors.
+
+    See the [contributing guide](/project/contributing) for what to keep in mind before submitting a contribution.
+  </Accordion>
+</AccordionGroup>

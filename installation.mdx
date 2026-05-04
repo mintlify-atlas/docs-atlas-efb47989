@@ -1,0 +1,230 @@
+---
+title: "Install sudo-rs on Linux and FreeBSD"
+description: "Step-by-step instructions to install sudo-rs on Ubuntu, Arch Linux, Fedora, Debian, FreeBSD, NixOS, Alpine, or build from source with Rust."
+---
+
+sudo-rs is available through the package managers of most major Linux distributions and FreeBSD. If you need the latest version, or your distribution is not listed, you can install pre-compiled x86-64 binaries or build from source.
+
+## Package manager installation
+
+<Tabs>
+  <Tab title="Ubuntu">
+    On Ubuntu 25.10 (Questing Quokka) and later, sudo-rs is installed and enabled by default. You can control which `sudo` implementation is active by running:
+
+    ```bash
+    update-alternatives --config sudo
+    ```
+
+    The Ubuntu package is based on v0.2.8 with additional bug fixes that will be part of v0.2.9.
+  </Tab>
+  <Tab title="Arch Linux">
+    Install sudo-rs from the Arch repositories:
+
+    ```bash
+    pacman -S sudo-rs
+    ```
+
+    This installs the commands as `sudo-rs`, `sudoedit-rs`, `visudo-rs`, and `su-rs` to avoid conflicts with any existing `sudo` package. The Arch package is typically up-to-date with the latest release.
+  </Tab>
+  <Tab title="Fedora">
+    Install sudo-rs with dnf:
+
+    ```bash
+    dnf install sudo-rs
+    ```
+
+    This installs the commands as `sudo-rs`, `visudo-rs`, and `su-rs`. The Fedora package is usually the latest release.
+  </Tab>
+  <Tab title="Debian">
+    On Debian 13 (trixie) or later, install with:
+
+    ```bash
+    apt-get install sudo-rs
+    ```
+
+    This installs the commands as `sudo-rs` and `visudo-rs`. To invoke sudo-rs via the standard `sudo` and `visudo` names, prepend `/usr/lib/cargo/bin` to your `$PATH`.
+
+    <Note>
+      The Debian 13 (trixie) package is based on release 0.2.5 and is missing `sudoedit`, `NOEXEC:`, and several other features. Debian unstable (sid) may have a newer version. The `su-rs` command is also non-functional in the trixie package due to a missing setuid flag.
+    </Note>
+  </Tab>
+  <Tab title="FreeBSD">
+    sudo-rs is maintained in the FreeBSD ports tree. Choose the flavour that fits your setup:
+
+    **Replacing the standard `sudo` commands:**
+
+    ```bash
+    pkg install sudo-rs
+    ```
+
+    This provides `sudo`, `visudo`, and `sudoedit`. It conflicts with the `security/sudo` package — you cannot have both installed at the same time.
+
+    **Coexisting with the original `sudo`:**
+
+    ```bash
+    pkg install sudo-rs-coexist
+    ```
+
+    This installs the commands as `sudo-rs`, `visudo-rs`, and `sudoedit-rs`, and does not conflict with the `security/sudo` package.
+
+    <Note>
+      The `pkg` utility must be using the `2025Q4` quarterly branch (or later) of the ports tree to find these packages. To use the absolute latest version, you can switch from quarterly to `latest`.
+    </Note>
+  </Tab>
+  <Tab title="NixOS">
+    Add the following to your NixOS configuration:
+
+    ```nix
+    security.sudo-rs.enable = true;
+    ```
+
+    This replaces the standard `sudo` and `sudoedit` commands system-wide.
+  </Tab>
+  <Tab title="Alpine Linux">
+    On Alpine Linux, sudo-rs is in the *community* repository:
+
+    ```bash
+    apk add sudo-rs
+    ```
+
+    This installs the `sudo`, `visudo`, and `sudoedit` commands. The `su` command is still provided by BusyBox and is not replaced.
+  </Tab>
+</Tabs>
+
+## Pre-compiled x86-64 binaries
+
+If you want the latest release or your distribution does not package sudo-rs, you can install the pre-compiled tarballs. These are currently available for x86-64 Linux only.
+
+<Warning>
+  After extracting the binaries, you must set the setuid flag and root ownership on the `sudo` binary, and create the required configuration files. Skipping these steps will prevent sudo-rs from functioning.
+</Warning>
+
+<Steps>
+  <Step title="Extract the sudo-rs binary">
+    Install sudo-rs into `/usr/local` so it does not interfere with your distribution's package manager:
+
+    ```bash
+    sudo tar -C /usr/local -xvf sudo-0.2.13.tar.gz
+    ```
+  </Step>
+  <Step title="Extract the su-rs binary (optional)">
+    ```bash
+    sudo tar -C /usr/local -xvf su-0.2.13.tar.gz
+    ```
+
+    This installs `sudo`, `visudo`, `sudoedit`, and `su` into `/usr/local/bin`. Verify that `/usr/local/bin` and `/usr/local/sbin` appear before `/usr/bin` and `/usr/sbin` in your `$PATH`.
+  </Step>
+  <Step title="Create the sudoers file">
+    If you do not already have a working `/etc/sudoers` file, create one. sudo-rs reads `/etc/sudoers-rs` if it exists, otherwise it falls back to `/etc/sudoers`.
+
+    A minimal `/etc/sudoers` that grants the `sudo` group full privileges:
+
+    ```
+    Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+    %sudo ALL=(ALL:ALL) ALL
+    ```
+  </Step>
+  <Step title="Configure PAM">
+    sudo-rs always uses PAM for authentication. Create `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` with the following content (for Debian/Ubuntu systems):
+
+    ```
+    session required pam_limits.so
+
+    @include common-auth
+    @include common-account
+    @include common-session-noninteractive
+    ```
+
+    On Fedora and other Red Hat-based systems, the correct PAM configuration files are typically already installed. On FreeBSD, place these files in `/usr/local/etc/pam.d` instead.
+
+    <Warning>
+      Without a valid PAM configuration, sudo-rs will either use a fallback PAM policy or refuse to run entirely.
+    </Warning>
+  </Step>
+</Steps>
+
+## Building from source
+
+Building sudo-rs requires Rust 1.85 or later and the C development headers for PAM.
+
+<Steps>
+  <Step title="Install dependencies">
+    Install the PAM development library for your system:
+
+    <Tabs>
+      <Tab title="Debian/Ubuntu">
+        ```bash
+        sudo apt-get install libpam0g-dev
+        ```
+      </Tab>
+      <Tab title="Fedora/CentOS/RHEL">
+        ```bash
+        sudo yum install pam-devel
+        ```
+      </Tab>
+    </Tabs>
+
+    If your distribution does not package Rust 1.85 or later, install the latest version via [rustup](https://rustup.rs/).
+  </Step>
+  <Step title="Build the release binary">
+    ```bash
+    cargo build --release
+    ```
+
+    This produces a binary at `target/release/sudo`.
+  </Step>
+  <Step title="Set the setuid flag">
+    The binary must be owned by root and have the setuid flag set to function:
+
+    ```bash
+    sudo chown root:root target/release/sudo
+    sudo chmod u+s target/release/sudo
+    ```
+
+    Consult your operating system manual for the exact requirements on your platform.
+  </Step>
+  <Step title="Set up configuration files">
+    Follow the sudoers file and PAM configuration steps from the [pre-compiled binaries section](#pre-compiled-x86-64-binaries) above.
+  </Step>
+</Steps>
+
+## Feature flags
+
+When building from source, you can enable optional features with `--features`.
+
+### `pam-login`
+
+By default, sudo-rs uses the PAM service name `sudo`. On Debian and Fedora, it is customary to use `sudo-i` when the `-i` / `--login` option is passed. Enable this feature to match that behaviour:
+
+```bash
+cargo build --release --features pam-login
+```
+
+This feature is enabled in the pre-compiled binaries.
+
+### `apparmor`
+
+Enables support for selecting an AppArmor profile on Linux distributions that support AppArmor (such as Debian and Ubuntu):
+
+```bash
+cargo build --release --features apparmor
+```
+
+This feature is disabled in the pre-compiled binaries.
+
+### `gettext`
+
+Enables localized user-facing messages. You also need `msgfmt` from the `gettext` package to compile the translation files:
+
+```bash
+cargo build --release --features gettext
+```
+
+After building, install the translation files:
+
+```bash
+sudo make install-mo
+```
+
+This compiles each `po/<lang>.po` file to `/usr/share/locale/<lang>/LC_MESSAGES/sudo-rs.mo`. Override the install location by setting `LOCALEDIR` when invoking `make`.

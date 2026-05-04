@@ -1,0 +1,82 @@
+---
+title: "Contributing to sudo-rs"
+description: "Learn how to contribute to sudo-rs: feature requests, testing, code contributions, security auditing, and expectations for contributors."
+---
+
+sudo-rs welcomes contributions toward building a memory-safe sudo and su implementation. This page explains the ways you can help, the criteria the team uses to evaluate new features, and what the team expects from contributors.
+
+## Ways to contribute
+
+<CardGroup cols={2}>
+  <Card title="Feature requests" icon="lightbulb" href="https://github.com/trifectatechfoundation/sudo-rs/issues">
+    Open an issue on GitHub explaining the feature you need and the situation it addresses. Features that are currently possible with original sudo and pass the inclusion criteria below are likely to be accepted.
+  </Card>
+  <Card title="Testing on your system" icon="flask" href="https://github.com/trifectatechfoundation/sudo-rs">
+    Install and run sudo-rs on a personal or non-mission-critical machine. The team recommends installing it in `/usr/local/bin` so original sudo remains as a backup. Real-world testing can uncover subtle problems or common use cases that were overlooked.
+  </Card>
+  <Card title="Small contributions" icon="pencil" href="https://github.com/trifectatechfoundation/sudo-rs/pulls">
+    Browse the codebase and create an issue for any small mistakes or suggestions. For truly minor issues — typos, formatting problems — you can open a pull request directly without filing an issue first.
+  </Card>
+  <Card title="Security auditing" icon="shield" href="https://github.com/trifectatechfoundation/sudo-rs/security/policy">
+    Review the security of the code and propose fixes. More eyeballs spot more problems. If you find a vulnerability that could compromise a system, follow the [security policy](https://github.com/trifectatechfoundation/sudo-rs/security/policy) rather than using the public issue tracker.
+  </Card>
+  <Card title="Working on bigger issues" icon="code" href="https://github.com/trifectatechfoundation/sudo-rs/issues">
+    If you want to pick up a larger issue, reach out to the sudo-rs team first by commenting on the issue. If you want to work on something not yet tracked, open an issue before you start to avoid conflicts with ongoing work.
+  </Card>
+</CardGroup>
+
+## Feature inclusion criteria
+
+Every time a feature is added, sudo becomes more complex, and unforeseen interactions due to complexity can result in security issues. The sudo-rs core team uses the following criteria to decide whether to include a feature:
+
+<Steps>
+  <Step title="Security is more important than functionality">
+    If a feature creates meaningful security risk, it will not be included regardless of its utility.
+  </Step>
+  <Step title="Simplicity is preferred over complexity">
+    Simpler implementations are easier to audit, review, and maintain.
+  </Step>
+  <Step title="A feature must solve a real problem">
+    Features added for backwards compatibility only, or that do not address a genuine need, are not candidates for inclusion.
+  </Step>
+  <Step title="Features must support a common and reasonable use case">
+    Features with a very specific or niche use case — such as matching command lines with regular expressions — are unlikely to be included, especially if they would require adding a third-party library.
+  </Step>
+  <Step title="Dependencies must be kept to an absolute minimum">
+    Every added dependency increases the attack surface and maintenance burden.
+  </Step>
+</Steps>
+
+<Note>
+  These criteria are sometimes referred to internally as the "Berlin Criteria". They reflect the minimalist philosophy exemplified by OpenBSD's `doas` project.
+</Note>
+
+## Expectations for contributors
+
+### Respect free software licenses
+
+sudo-rs is licensed under Apache 2.0 or MIT. For every contribution you make, you must ensure it is either your original work or derived from software under a free software/open source license that permits its inclusion. In the latter case, your contribution must include clear attribution so the team can review whether it can be incorporated.
+
+### Make your code easy to review
+
+The sudo-rs team has limited time to review contributions. You can help by:
+
+- Structuring your pull request in **atomic commits** — one logical change per commit
+- Using the commit message and PR description to **explain what you are doing and why**
+- Making an effort yourself to **pass all CI checks** before requesting review
+
+Think of yourself as the first reviewer of your own contribution.
+
+### Use of AI-generated code
+
+Contributions showing heavy use of generative AI — so-called "vibe coding" — will be dismissed without review.
+
+There is nothing inherently wrong with using AI tools while coding. But when AI generates whole subroutines or more based on prompts alone, it becomes difficult to guarantee the previous two points: it is hard to tell whose original work the contribution is, and you are less able to perform a meaningful first review of code you did not write yourself.
+
+## Getting started
+
+The sudo-rs repository and issue tracker are on GitHub:
+
+- **Repository**: [github.com/trifectatechfoundation/sudo-rs](https://github.com/trifectatechfoundation/sudo-rs)
+- **Issue tracker**: [github.com/trifectatechfoundation/sudo-rs/issues](https://github.com/trifectatechfoundation/sudo-rs/issues)
+- **Security policy**: [github.com/trifectatechfoundation/sudo-rs/security/policy](https://github.com/trifectatechfoundation/sudo-rs/security/policy)

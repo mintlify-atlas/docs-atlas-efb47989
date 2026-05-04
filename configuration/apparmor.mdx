@@ -1,0 +1,128 @@
+---
+title: "AppArmor Profile Support in sudo-rs"
+description: "sudo-rs can enforce AppArmor profiles for commands on Debian and Ubuntu. Learn how to enable the apparmor feature and configure profile selection."
+---
+
+sudo-rs can enforce AppArmor mandatory access control profiles when running commands. When a command is run with an AppArmor profile specified, the kernel transitions the process into that profile, restricting what the process can access regardless of its user ID. This is a compile-time feature — it must be enabled when building sudo-rs and is not available in the pre-supplied binaries.
+
+## What AppArmor enforcement means
+
+Normally, when you grant a user permission to run a command with sudo-rs, the command runs with the target user's privileges (typically root) but without any MAC policy beyond what AppArmor already applies to that binary. With sudo-rs AppArmor support, you can specify a profile to transition into as part of the sudoers rule. The command runs as the target user and under the restrictions of the named AppArmor profile, limiting what files, sockets, and capabilities it can access.
+
+This is useful for scenarios where you want to grant privilege to run a program but also want to limit what that program can do — for example, allowing a user to run a backup script as root, but only permitting that script to read specific directories.
+
+## Distribution support
+
+AppArmor support in sudo-rs is available on Linux distributions that use AppArmor. The primary targets are:
+
+- **Debian** (13 / trixie and later)
+- **Ubuntu** (all currently supported LTS releases)
+
+Other distributions that ship AppArmor (such as SUSE) may also work, but Debian and Ubuntu are the tested environments.
+
+<Note>
+AppArmor profile enforcement in sudo-rs is a **compile-time feature**. The pre-compiled binaries distributed by the sudo-rs project do not include AppArmor support. You must build sudo-rs from source with the `apparmor` feature flag to use it.
+</Note>
+
+## Building with AppArmor support
+
+To enable AppArmor support, build sudo-rs with the `apparmor` feature flag:
+
+<Steps>
+  <Step title="Install build dependencies">
+    You need the Rust toolchain (minimum version 1.85) and the PAM development headers. On Debian/Ubuntu, also install the AppArmor development library:
+
+    ```bash
+    # Debian / Ubuntu
+    sudo apt-get install libpam0g-dev libapparmor-dev
+
+    # Fedora / RHEL
+    sudo yum install pam-devel
+    ```
+  </Step>
+  <Step title="Build with the apparmor feature">
+    ```bash
+    cargo build --release --features apparmor
+    ```
+
+    You can combine multiple feature flags. For example, to also enable the `pam-login` feature for `sudo -i` support:
+
+    ```bash
+    cargo build --release --features apparmor,pam-login
+    ```
+  </Step>
+  <Step title="Install the binary">
+    The compiled binary is at `target/release/sudo`. It must be owned by root and have the setuid bit set:
+
+    ```bash
+    sudo install -o root -m 4755 target/release/sudo /usr/local/bin/sudo
+    ```
+  </Step>
+</Steps>
+
+## Configuring AppArmor profiles in sudoers
+
+Once sudo-rs is built with AppArmor support, you can specify profiles in two ways: as a per-command tag in a user specification, or as a global default.
+
+### Per-command profile with APPARMOR_PROFILE
+
+In a user specification, add `APPARMOR_PROFILE=profile_name` before the command:
+
+```sudoers
+## Allow alice to run the backup script confined to the backup-script profile
+alice  ALL=(root)  APPARMOR_PROFILE=backup-script  /opt/backup/run.sh
+
+## Allow the deploy group to restart nginx under a strict nginx profile
+%deploy  ALL=(root)  APPARMOR_PROFILE=nginx-deploy  /usr/bin/systemctl restart nginx
+```
+
+The profile name must comply with the `aa_change_profile(2)` rules. Typically this is the name of a loaded AppArmor profile as shown by `apparmor_status`.
+
+### Default profile with apparmor_profile
+
+You can set a default AppArmor profile that applies to all commands unless overridden:
+
+```sudoers
+## Apply the default-sudo-confined profile to all commands run via sudo
+Defaults  apparmor_profile=default-sudo-confined
+
+## Override for a specific command
+alice  ALL=(root)  APPARMOR_PROFILE=backup-script  /opt/backup/run.sh
+```
+
+A per-command `APPARMOR_PROFILE=` tag always overrides the `Defaults` value for that command.
+
+<Warning>
+The AppArmor profile must already be loaded and have appropriate transition rules defined. If the profile does not exist or the transition is not permitted by AppArmor policy, the command will fail. Test profile transitions with `aa-exec` before deploying them in sudoers.
+</Warning>
+
+## Verifying AppArmor support
+
+To check whether your sudo-rs binary was compiled with AppArmor support, run:
+
+```bash
+sudo -V | grep -i apparmor
+```
+
+If AppArmor support is compiled in, you will see a line mentioning it in the version output. If the line is absent, your binary was not built with the `apparmor` feature.
+
+You can also check which AppArmor profiles are currently loaded:
+
+```bash
+sudo apparmor_status
+# or
+sudo aa-status
+```
+
+## Profile transition requirements
+
+For a profile transition to succeed, the AppArmor policy must permit the transition. This usually means:
+
+1. The `sudo` binary's AppArmor profile (if it has one) must include a `px` or `Px` rule allowing transition to the target profile.
+2. The target profile must exist and be in enforcing or complaining mode.
+
+Consult the AppArmor documentation for your distribution to learn how to write profile transition rules.
+
+<Tip>
+Start with `aa-complain` mode for new profiles so you can see what access a command needs before switching to enforcing mode. Use `aa-logprof` to build a profile from the audit log.
+</Tip>

@@ -1,0 +1,267 @@
+---
+title: "Configuring sudo-rs with the sudoers File"
+description: "Learn how the /etc/sudoers file controls who can run which commands with sudo-rs, including user specs, aliases, and file inclusion directives."
+---
+
+The sudoers file is the central configuration for sudo-rs. It defines which users can run which commands, as which users, and on which hosts. sudo-rs reads `/etc/sudoers` by default. If `/etc/sudoers-rs` exists, that file takes precedence — useful when you want sudo-rs and the original sudo to coexist with separate configurations.
+
+## Always edit with visudo
+
+<Warning>
+Never edit the sudoers file directly with a regular text editor. Always use `visudo`, which locks the file and validates syntax before saving. A syntax error in sudoers can lock you out of sudo entirely.
+</Warning>
+
+```bash
+sudo visudo
+```
+
+To edit a drop-in file in `/etc/sudoers.d/`:
+
+```bash
+sudo visudo -f /etc/sudoers.d/myconfig
+```
+
+## Basic structure
+
+The sudoers file contains two types of entries: **aliases** (named groups of users, hosts, or commands) and **user specifications** (rules that grant privileges).
+
+### User specification format
+
+The fundamental rule format is:
+
+```
+who  where = (as_whom)  what
+```
+
+| Field | Meaning |
+|-------|---------|
+| `who` | The invoking user or group |
+| `where` | The host the rule applies to |
+| `(as_whom)` | The user (and optionally group) to run as |
+| `what` | The allowed command(s) |
+
+For example, to allow the user `alice` to run any command as root on any host:
+
+```sudoers
+alice  ALL=(ALL:ALL)  ALL
+```
+
+To allow members of the `sudo` group the same privilege:
+
+```sudoers
+%sudo  ALL=(ALL:ALL)  ALL
+```
+
+The `%` prefix indicates a system group. The format `(user:group)` in the runas spec lets you specify both the target user and the target group independently.
+
+## The ALL keyword
+
+`ALL` is a built-in alias that always matches. You can use it in any position:
+
+- As the host: matches any host
+- As the runas user or group: matches any user or group
+- As the command: allows any command
+
+<Warning>
+Granting `ALL` commands to a user effectively gives them unrestricted root access. A user with `ALL` can always escape any `!command` restriction by copying or renaming the binary. Use `ALL` only for fully trusted administrators.
+</Warning>
+
+## Aliases
+
+Aliases let you define named groups that you can reuse across multiple rules. There are four alias types.
+
+<AccordionGroup>
+  <Accordion title="User_Alias — groups of users">
+    ```sudoers
+    User_Alias  ADMINS = alice, bob, %sysadmins
+    User_Alias  DBOPS  = carol, dave
+
+    ADMINS  ALL=(ALL:ALL)  ALL
+    DBOPS   ALL=(postgres)  /usr/bin/psql
+    ```
+
+    A `User_Alias` can contain user names, user IDs (`#1001`), groups (`%groupname`), group IDs (`%#1001`), and other `User_Alias` names.
+  </Accordion>
+  <Accordion title="Runas_Alias — groups of target users">
+    ```sudoers
+    Runas_Alias  DB_USERS = postgres, mysql
+
+    %dba  ALL=(DB_USERS)  /usr/bin/psql, /usr/bin/mysql
+    ```
+
+    A `Runas_Alias` restricts which users a command may be run as via the `-u` option.
+  </Accordion>
+  <Accordion title="Host_Alias — groups of hosts">
+    ```sudoers
+    Host_Alias  WEBSERVERS = web1, web2, web3
+
+    %webops  WEBSERVERS=(root)  /usr/bin/systemctl
+    ```
+
+    Host matching is done by hostname. sudo-rs does not currently perform IP address lookups.
+  </Accordion>
+  <Accordion title="Cmnd_Alias — groups of commands">
+    ```sudoers
+    Cmnd_Alias  SERVICES  = /usr/bin/systemctl start *, /usr/bin/systemctl stop *
+    Cmnd_Alias  REBOOT    = /sbin/reboot, /sbin/shutdown
+
+    %ops  ALL=(root)  SERVICES, REBOOT
+    ```
+
+    Commands in a `Cmnd_Alias` must be fully qualified paths. You can also use `Cmd_Alias` as a synonym.
+  </Accordion>
+</AccordionGroup>
+
+Alias names must begin with an uppercase letter and contain only uppercase letters, digits, and underscores (`[A-Z][A-Z0-9_]*`). You can define multiple aliases of the same type on one line by separating them with `:`:
+
+```sudoers
+Cmnd_Alias  NETWORK = /sbin/ip, /sbin/ifconfig : FIREWALL = /sbin/iptables, /sbin/nftables
+```
+
+## NOPASSWD tag
+
+By default, sudo-rs prompts for the invoking user's password. Use the `NOPASSWD:` tag to skip the password prompt for specific commands:
+
+```sudoers
+# Allow alice to restart nginx without a password
+alice  ALL=(root)  NOPASSWD: /usr/bin/systemctl restart nginx
+
+# Allow the deploy user to run deployment scripts without a password
+deploy  ALL=(root)  NOPASSWD: /opt/deploy/run.sh
+
+# Require a password for most commands but not for listing processes
+%ops  ALL=(root)  /usr/bin/systemctl, NOPASSWD: /bin/ps
+```
+
+The `NOPASSWD:` tag applies to all subsequent commands in the rule unless overridden by `PASSWD:`. Use `PASSWD:` to re-enable password prompts after `NOPASSWD:`:
+
+```sudoers
+queen  ALL=(root)  NOPASSWD: /bin/kill, PASSWD: /bin/rm
+```
+
+## Runas specification
+
+The runas spec `(user:group)` controls which user and group a command runs as. Both parts are optional:
+
+```sudoers
+# Run as any user, any group
+alice  ALL=(ALL:ALL)  ALL
+
+# Run as any user, target user's default group
+alice  ALL=(ALL)  ALL
+
+# Run as root only, with the dialer group
+alice  ALL=(root:dialer)  /usr/bin/cu
+
+# Run as any user with the operator group
+alice  ALL=(:operator)  /bin/ls
+```
+
+To use a specific runas user on the command line:
+
+```bash
+sudo -u postgres psql
+sudo -u root -g operator /bin/ls
+```
+
+## File inclusion directives
+
+You can split your sudoers configuration across multiple files using `@include` and `@includedir`.
+
+### Including a single file
+
+```sudoers
+@include /etc/sudoers.local
+```
+
+sudo-rs suspends processing the current file, reads the included file completely, then resumes. Included files can themselves include other files (up to 128 levels deep).
+
+### Including a directory
+
+```sudoers
+@includedir /etc/sudoers.d
+```
+
+sudo-rs reads every file in the directory in sorted lexical order, skipping files whose names end in `~` or contain a `.`. This makes it easy for packages to drop in their own sudoers rules:
+
+```
+/etc/sudoers.d/01_admins
+/etc/sudoers.d/02_operators
+/etc/sudoers.d/50_myapp
+```
+
+<Tip>
+Use leading zeros in file names to control parse order reliably. Lexical sorting means `10_foo` comes before `9_bar`, so `09_bar` is safer.
+</Tip>
+
+### Compatibility aliases
+
+For compatibility with older sudo versions, `#include` and `#includedir` are also accepted in place of `@include` and `@includedir`.
+
+## Wildcard handling
+
+sudo-rs supports shell-style wildcards (`*`, `?`, `[...]`) in path names. However, wildcards in command-line argument positions are only allowed as the **final argument** and only `*` (meaning "zero or more subsequent arguments") is supported there.
+
+```sudoers
+# Allowed: wildcard in the path name
+Cmnd_Alias  FSCK = /sbin/fsck*
+
+# Allowed: * as the final argument
+%ops  ALL=(root)  /usr/bin/systemctl restart *
+%ops  ALL=(root)  /sbin/service ntp *
+
+# NOT allowed in sudo-rs: wildcard in the middle of arguments
+# %ops  ALL=(root)  /bin/rm *.txt   ← this will NOT work
+```
+
+<Note>
+This is a deliberate difference from the original sudo. Wildcards in non-final argument positions were a common source of misconfiguration and privilege escalation, so sudo-rs forbids them entirely.
+</Note>
+
+## Environment behavior
+
+In sudo-rs, `env_reset` is always enabled and cannot be turned off. Commands run with a clean, minimal environment. The variables `HOME`, `SHELL`, `LOGNAME`, and `USER` are set based on the target user. Variables from your environment are only passed through if they appear in `env_keep` or `env_check`.
+
+See [Defaults settings](/configuration/defaults) for how to configure `env_keep`, `env_check`, and `secure_path`.
+
+## Example sudoers file
+
+The following is a practical starting-point sudoers file based on the sudo-rs example configuration:
+
+```sudoers
+## sudoers file — always edit with visudo
+
+## Defaults specification
+##
+## Use a known-safe PATH instead of the invoking user's PATH.
+Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+
+## Preserve editor environment variables for visudo only.
+Defaults!/usr/sbin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"
+
+## Uncomment to allow commands run via sudo to see SSH agent variables.
+# Defaults env_keep += "SSH_*"
+
+## Uncomment to disable the PTY wrapper when running commands as root.
+## Commands run as non-root still get a PTY to prevent injection.
+# Defaults>root !use_pty
+
+## Uncomment to restore the silent password prompt (no asterisk feedback).
+# Defaults !pwfeedback
+
+
+## User privilege specifications
+
+## Allow root to run any command
+root  ALL=(ALL:ALL)  ALL
+
+## Allow members of the sudo group to run any command
+%sudo  ALL=(ALL:ALL)  ALL
+
+## Same as above but without a password (uncomment to enable)
+# %sudo  ALL=(ALL:ALL)  NOPASSWD: ALL
+
+
+## Include drop-in rules from /etc/sudoers.d
+@includedir /etc/sudoers.d
+```

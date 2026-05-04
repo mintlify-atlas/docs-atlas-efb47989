@@ -1,0 +1,172 @@
+---
+title: "sudoedit — Safely Edit Files with Elevated Privileges"
+description: "sudoedit lets you edit files as another user without running an editor with full root privileges. Reference for flags, behavior, and safe usage patterns."
+---
+
+`sudoedit` (also invoked as `sudo -e`) lets you edit files owned by another user — typically `root` — without giving your editor process elevated privileges. Instead of opening the file directly as root, sudoedit copies the file to a temporary location, opens your chosen editor as your own user, and copies the changes back only if the file was modified. This means a compromised or misbehaving editor cannot abuse root privileges to damage your system.
+
+## Synopsis
+
+```bash
+sudoedit [-BknS] [-u user] [-g group] file ...
+sudo -e [-BknS] [-u user] [-g group] file ...
+```
+
+## How it works
+
+<Steps>
+  <Step title="Copy to a temporary file">
+    sudoedit creates a temporary copy of each target file. The temporary file is owned by you (the invoking user), not by root.
+  </Step>
+  <Step title="Open your editor">
+    Your editor is launched as your own user, against the temporary copy. The editor process never has elevated privileges.
+  </Step>
+  <Step title="Copy changes back">
+    After the editor exits, sudoedit compares the temporary file to the original. If the content changed, it copies the updated content back to the original file and removes the temporary copy.
+  </Step>
+</Steps>
+
+If the temporary file is empty after editing, sudoedit prompts you before installing it. If the specified file does not exist, it is created.
+
+## Why sudoedit is safer than `sudo vi`
+
+When you run `sudo vi /etc/nginx/nginx.conf`, the entire `vi` process runs as root. If `vi` has a vulnerability, or if you accidentally run a shell command from within it, that shell also runs as root. With `sudoedit`, your editor never has elevated privileges — only the file-copy operations do.
+
+<Tip>
+  Prefer `sudoedit` over `sudo <editor>` for editing system files. It is safer and many sudoers policies explicitly allow `sudoedit` while prohibiting `sudo vi` or `sudo nano`.
+</Tip>
+
+## Options
+
+**`-B`, `--bell`**
+
+Ring the terminal bell as part of the password prompt.
+
+**`-g` *group*, `--group`=*group***
+
+Edit the file as a member of *group* rather than the default primary group of the target user.
+
+**`-h`, `--help`**
+
+Show a help message and exit.
+
+**`-k`, `--reset-timestamp`**
+
+Ignore the existing session record for this invocation. If the policy requires a password, you will be prompted even if a valid timestamp exists. The existing record is not permanently invalidated.
+
+**`-n`, `--non-interactive`**
+
+Do not prompt for any input. If authentication is required, sudoedit exits with an error. Useful in scripts.
+
+**`-S`, `--stdin`**
+
+Read the password from standard input rather than from the terminal device.
+
+**`-u` *user*, `--user`=*user***
+
+Edit the file as *user* rather than the default target (`root`).
+
+**`-V`, `--version`**
+
+Display the current version of sudo-rs and exit.
+
+## Editor selection
+
+sudoedit selects your editor by checking the following sources in order:
+
+1. `SUDO_EDITOR` environment variable
+2. `VISUAL` environment variable
+3. `EDITOR` environment variable
+4. The `editor` option in `sudoers` (configured by your administrator)
+
+Unlike most commands run by `sudo`, the editor is started with your own environment — not a sanitized root environment — so your personal editor configuration files are respected.
+
+## Security restrictions
+
+To prevent editing unauthorized files, sudoedit enforces the following rules (unless you are root):
+
+- **No symlinks.** Symbolic links may not be edited. sudoedit will refuse to operate on a symlink target.
+- **No world-writable paths.** If any component of the path to the file is writable by you, the file may not be edited. This prevents directory manipulation attacks.
+- **No device files.** Device special files cannot be edited.
+
+<Note>
+  In sudo-rs, `sudoedit_checkdir` is always enabled and `sudoedit_follow` is always disabled. These settings cannot be changed via `sudoers`. This means sudo-rs always checks for writable path components and never follows symlinks when locating the file to edit.
+</Note>
+
+## Configuring sudoers rules for sudoedit
+
+In your `/etc/sudoers` file, allow `sudoedit` using the `sudoedit` pseudo-command rather than a specific editor binary. This ensures that only the safe copy-and-edit workflow is permitted, not arbitrary editor invocations.
+
+Allow a user to edit a specific file with sudoedit:
+
+```
+alice ALL = sudoedit /etc/nginx/nginx.conf
+```
+
+Allow a user to edit any file under a directory:
+
+```
+alice ALL = sudoedit /etc/nginx/*
+```
+
+Allow a group to edit web server configuration files as `www-data`:
+
+```
+%webteam ALL = (www-data) sudoedit /var/www/*/config.php
+```
+
+Allow a user to edit a file as a specific user and group:
+
+```
+alice ALL = (www-data:webteam) sudoedit /var/www/app/settings.ini
+```
+
+## Multiple files
+
+You can pass multiple files to `sudoedit` in a single invocation. The editor opens each file in sequence (or all at once, depending on the editor):
+
+```bash
+sudoedit /etc/nginx/nginx.conf /etc/nginx/sites-available/default
+```
+
+## Exit status
+
+`sudoedit` exits with `0` on success. It exits with `1` if an error occurred before editing began (for example, if you are not authorized). The exit status does not reflect whether you saved any changes.
+
+## Examples
+
+Edit the system nginx configuration:
+
+```bash
+sudoedit /etc/nginx/nginx.conf
+```
+
+Edit a file using the `sudo -e` form:
+
+```bash
+sudo -e /etc/hosts
+```
+
+Edit a file owned by `www-data`:
+
+```bash
+sudoedit -u www-data /var/www/config.php
+```
+
+Edit multiple files in one invocation:
+
+```bash
+sudoedit /etc/ssh/sshd_config /etc/ssh/ssh_config
+```
+
+Use a specific editor for this session:
+
+```bash
+SUDO_EDITOR=nano sudoedit /etc/fstab
+```
+
+## See also
+
+- [sudo](/reference/sudo) — execute commands as another user
+- [visudo](/reference/visudo) — safely edit the sudoers file itself
+- [Sudoers file format](/reference/sudoers-format) — configure who can run what

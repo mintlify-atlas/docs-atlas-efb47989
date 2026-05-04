@@ -1,0 +1,70 @@
+---
+title: "sudo-rs: A Memory-Safe Implementation of sudo and su"
+description: "sudo-rs reimplements sudo and su in Rust for Linux and FreeBSD, eliminating memory safety vulnerabilities while remaining fully compatible."
+---
+
+sudo-rs is a safety-oriented reimplementation of the `sudo` and `su` commands, written in Rust. It targets Linux and FreeBSD, and is designed as a drop-in replacement for the most common privilege escalation use cases — using the same `/etc/sudoers` format you already know.
+
+## Why sudo-rs?
+
+The original `sudo` is written in C, a language that requires programmers to manage memory manually at every turn. Over the years, this has produced serious vulnerabilities — including "Baron Samedit" (CVE-2021-3156), a heap overflow that allowed unprivileged users to gain full root access on systems unpatched between 2011 and 2021, and which CISA listed as commonly exploited.
+
+sudo-rs eliminates that entire class of bugs. Rust's ownership system tracks memory allocation at compile time and performs runtime checks to prevent the worst outcomes — meaning buffer overflows, heap corruption, and use-after-free vulnerabilities cannot occur in safe Rust code. The small amount of `unsafe` Rust required to interface with the operating system is carefully documented and reviewed by at least two team members.
+
+## Who maintains it?
+
+sudo-rs is owned and maintained by the non-profit [Trifecta Tech Foundation](https://trifectatech.org). Development was originally started and funded by the [Internet Security Research Group](https://www.memorysafety.org) as part of the Prossimo project. The project has since been audited twice by [Radically Open Security](https://www.radicallyopensecurity.com) — once in August 2023 (which uncovered a path traversal vulnerability also present in original sudo) and again in August 2025 (which found no new vulnerabilities).
+
+## Supported platforms
+
+<Note>
+  sudo-rs supports Linux and FreeBSD. macOS is not currently supported. For details on platform differences (such as `NOEXEC:` not being available on FreeBSD), see [Platform Notes](/guides/platform-notes).
+</Note>
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Memory safe by design" icon="shield-check">
+    Written in Rust, which eliminates buffer overflows, heap corruption, and use-after-free vulnerabilities at the language level.
+  </Card>
+  <Card title="Drop-in compatible" icon="plug">
+    Uses the standard `/etc/sudoers` syntax — no configuration migration needed for most setups.
+  </Card>
+  <Card title="Audited twice" icon="magnifying-glass">
+    Independently audited by Radically Open Security in 2023 and 2025. The 2025 audit found no new vulnerabilities.
+  </Card>
+  <Card title="PAM authentication" icon="key">
+    Fully integrated with PAM for authentication, supporting fingerprint readers, TOTP, and other PAM modules.
+  </Card>
+  <Card title="sudoedit included" icon="file-pen">
+    Safe file editing via `sudoedit` (or `sudo -e`) is always enabled, with protections against symlink attacks and unauthorized paths.
+  </Card>
+  <Card title="su replacement" icon="user">
+    Includes a `su` implementation built from the same components, suitable as a replacement for the `su` distributed by util-linux.
+  </Card>
+</CardGroup>
+
+## Differences from original sudo
+
+sudo-rs supports less functionality than the original `sudo` by design. In most cases you will receive a clear error if you use an unsupported configuration flag or command-line option. Notable differences include:
+
+- `use_pty` and `pwfeedback` are **enabled by default** (and can be disabled).
+- `env_reset` is always on; `visiblepw` is always off — these settings are ignored.
+- `timestamp_type` is always `tty`.
+- Logging always goes through syslog — the `logfile` option is not supported.
+- `sudoedit_checkdir` is always `on`; `sudoedit_follow` is always `off`.
+- Wildcards in sudoers are only supported in argument positions as the final argument.
+- Features not included: `INTERCEPT`, `sudoers.ldap`, `cvtsudoers`, `sudo -E`, sendmail integration, and LDAP-backed sudoers.
+
+If you rely on a feature that is missing, check the [issue tracker](https://github.com/trifectatechfoundation/sudo-rs/issues) to request it or track its progress.
+
+## Get started
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install sudo-rs on Ubuntu, Arch, Fedora, Debian, FreeBSD, NixOS, Alpine, or build from source.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Verify your installation and run your first privileged commands.
+  </Card>
+</CardGroup>

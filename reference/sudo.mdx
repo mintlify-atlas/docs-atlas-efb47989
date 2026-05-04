@@ -1,0 +1,234 @@
+---
+title: "sudo — Execute Commands as Another User"
+description: "Complete reference for the sudo command in sudo-rs. Covers all flags, environment variables, session caching, and common usage examples."
+---
+
+`sudo` allows a permitted user to execute a command as another user — typically `root` — according to the rules defined in `/etc/sudoers`. sudo-rs is a memory-safe Rust reimplementation of the original sudo by Todd Miller, designed as a drop-in replacement for common privilege escalation use cases on Linux and FreeBSD.
+
+## Synopsis
+
+```bash
+sudo -h | -K | -k | -V
+sudo [-u user] [-g group] [-D directory] [-BbknS] [-i | -s] [VAR=value] [command]
+sudo -v [-BknS] [-u user] [-g group]
+sudo -l [-BknS] [-U user] [-u user] [-g group] [command [arg ...]]
+sudo -e [-BknS] [-u user] [-g group] file ...
+sudoedit [-BknS] [-u user] [-g group] file ...
+```
+
+## Description
+
+When you run a command with `sudo`, it checks your identity against the policy in `/etc/sudoers` and, if permitted, runs the command as the specified target user. After a successful authentication, sudo-rs stores a session record so you can run additional commands without re-authenticating until the session timeout expires.
+
+Sudo-rs forwards signals received during execution to the child process, even when that process runs in its own pseudo-terminal.
+
+<Warning>
+  Always use `visudo` to edit `/etc/sudoers`. A syntax error in that file can lock you out of `sudo` entirely.
+</Warning>
+
+## Options
+
+**`-A`, `--askpass`**
+
+Use a helper program to read the password instead of prompting at the terminal. The path to the helper is taken from the `SUDO_ASKPASS` environment variable. If no helper is available, `sudo` exits with an error.
+
+**`-B`, `--bell`**
+
+Ring the terminal bell as part of the password prompt.
+
+**`-b`, `--background`**
+
+Run the command in the background. Shell job control cannot be used to manage background processes started this way, and most interactive commands will not work correctly in background mode.
+
+**`-D` *directory*, `--chdir`=*directory***
+
+Run the command in *directory* instead of the current working directory. The security policy may reject this if you are not permitted to specify a working directory.
+
+**`-e`, `--edit`**
+
+Edit one or more files rather than running a command. This is equivalent to invoking `sudoedit`. See [sudoedit](/reference/sudoedit) for full details on how file editing works.
+
+**`-g` *group*, `--group`=*group***
+
+Use *group* as the primary group for the command instead of the default primary group of the target user.
+
+**`-h`, `--help`**
+
+Show a help message and exit.
+
+**`-i`, `--login`**
+
+Run the shell specified by the target user's password database entry as a login shell. Login-specific resource files such as `.profile`, `.bash_profile`, and `.login` are read by the shell. If you also specify a command, it is passed to the shell using the `-c` option.
+
+**`-K`, `--remove-timestamp`**
+
+Remove every cached session record for the current user, regardless of which terminal the command is run from. The next `sudo` invocation will require authentication if the policy demands it. No password is required to run this option.
+
+**`-k`, `--reset-timestamp`**
+
+When used without a command, invalidates the session record for the current session only. When combined with a command or a password-requiring option, causes sudo-rs to ignore the existing session record for that invocation — but does not permanently invalidate it.
+
+**`-l`, `--list`**
+
+List your allowed and forbidden commands, or check whether a specific command is permitted. Specify `-l` twice for a longer, more detailed output format. Use with `-U` to list privileges for another user.
+
+**`-n`, `--non-interactive`**
+
+Do not prompt for any input. If input is required, sudo-rs prints an error and exits. Useful in scripts where no terminal is available.
+
+**`-p` *prompt*, `--prompt`=*prompt***
+
+Use a custom authentication prompt. The following `%`-escape sequences are expanded:
+
+| Escape | Expands to |
+|--------|-----------|
+| `%H` | Local hostname (with domain) |
+| `%h` | Local hostname (without domain) |
+| `%p` | Name of the user whose password is being requested |
+| `%U` | Login name of the user the command runs as (default: `root`) |
+| `%u` | Invoking user's login name |
+| `%%` | A literal `%` character |
+
+The custom prompt overrides the default prompt and any value from `SUDO_PROMPT`. Passing an empty string (`""`) suppresses the PAM prompt.
+
+**`-S`, `--stdin`**
+
+Read the password from standard input rather than from the terminal device.
+
+**`-s`, `--shell`**
+
+Run the shell specified by the `SHELL` environment variable. If `SHELL` is not set, the shell from the invoking user's password database entry is used. If you also specify a command, it is passed to the shell with `-c`.
+
+**`-U` *user*, `--other-user`=*user***
+
+Used with `-l` to display privileges for *user* rather than for yourself.
+
+**`-u` *user*, `--user`=*user***
+
+Run the command as *user* rather than the default target (`root`).
+
+**`-V`, `--version`**
+
+Display the current version of sudo-rs and exit.
+
+**`-v`, `--validate`**
+
+Refresh the session record for the current session, authenticating if necessary. No command is run.
+
+**`--preserve-env`=*list***
+
+Ask the security policy to preserve the comma-separated list of environment variables from your current environment. The policy may reject this if you are not permitted to preserve the environment. This option may be specified more than once.
+
+**`--`**
+
+Marks the end of sudo-rs options. Everything after `--` is treated as the command and its arguments.
+
+## Setting environment variables
+
+You can pass environment variables directly on the command line in the form `VAR=value` before the command:
+
+```bash
+sudo DEBUG=1 ./deploy.sh
+```
+
+Variables set this way are subject to the same restrictions as preserved environment variables, with one exception: if the matching sudoers rule has the `SETENV` tag or the command is `ALL`, you may set variables that would otherwise be forbidden.
+
+## Session caching
+
+After a successful authentication, sudo-rs stores a session record tied to the current TTY. Subsequent `sudo` invocations from the same TTY within the `timestamp_timeout` window do not require re-authentication.
+
+- Use `-v` to refresh the timestamp without running a command.
+- Use `-k` to invalidate the timestamp for the current session.
+- Use `-K` to remove all cached timestamps for your user account.
+
+`timestamp_type` is always set to `tty` in sudo-rs — timestamps are per-terminal and cannot be shared across sessions.
+
+## Environment variables read by sudo
+
+| Variable | Description |
+|----------|-------------|
+| `SUDO_ASKPASS` | Path to the helper program used by `-A` / `--askpass` |
+| `SUDO_EDITOR` | Preferred editor for `sudoedit` (checked first) |
+| `VISUAL` | Fallback editor for `sudoedit` (checked second) |
+| `EDITOR` | Fallback editor for `sudoedit` (checked third) |
+| `SHELL` | Shell used by `-s` / `--shell` |
+
+## Environment variables set by sudo
+
+When `sudo` runs a command, the following variables are set in the child's environment:
+
+| Variable | Value |
+|----------|-------|
+| `SUDO_USER` | Login name of the invoking user |
+| `SUDO_UID` | UID of the invoking user |
+| `SUDO_GID` | GID of the invoking user |
+| `SUDO_COMMAND` | The full command being run |
+
+## Exit status
+
+`sudo` exits with the exit status of the command it ran. If `sudo` itself encounters an error before running the command, it exits with status `1`.
+
+## Examples
+
+Run a command as root:
+
+```bash
+sudo apt update
+```
+
+Run a command as a different user:
+
+```bash
+sudo -u www-data ls /var/www
+```
+
+Run a command with a different primary group:
+
+```bash
+sudo -g docker id
+```
+
+List your allowed commands:
+
+```bash
+sudo -l
+```
+
+Refresh your session timestamp without running a command:
+
+```bash
+sudo -v
+```
+
+Remove all cached session timestamps:
+
+```bash
+sudo -K
+```
+
+Start a login shell as root (reads root's `.profile`):
+
+```bash
+sudo -i
+```
+
+Start a shell as root without a login shell:
+
+```bash
+sudo -s
+```
+
+Edit a file safely using `sudoedit`:
+
+```bash
+sudo -e /etc/hosts
+# or equivalently:
+sudoedit /etc/hosts
+```
+
+## See also
+
+- [sudoedit](/reference/sudoedit) — safely edit files with elevated privileges
+- [su](/reference/su) — switch users from the command line
+- [visudo](/reference/visudo) — safely edit the sudoers file
+- [Sudoers file format](/reference/sudoers-format) — configure who can run what

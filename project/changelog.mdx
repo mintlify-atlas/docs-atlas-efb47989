@@ -1,0 +1,250 @@
+---
+title: "sudo-rs Changelog and Release History"
+description: "Full changelog for sudo-rs releases, including new features, behavior changes, and bug fixes from version 0.2.0 through the latest release."
+---
+
+This page lists every sudo-rs release with its added features, changed behaviour, and bug fixes. For binary downloads and GitHub release notes, see the [releases page](https://github.com/trifectatechfoundation/sudo-rs/releases).
+
+<AccordionGroup>
+
+  <Accordion title="v0.2.13 — 2026-03-10">
+    <Note>
+      This release requires at least Rust 1.85 to compile.
+    </Note>
+
+    **Added**
+    - In `pwfeedback` mode, pressing TAB turns off visual feedback (#1487)
+    - A standalone `*` as the last argument in `/etc/sudoers` rules can now be used to denote "zero or more following arguments", allowing partial argument matching such as subcommands. Wildcards in other positions now produce an explicit parse error in `visudo` (#1455)
+    - A Polish translation of the command line interface
+
+    **Changed**
+    - `Defaults pwfeedback` is now on by default (#1300)
+    - UX improvements to the password prompt: it can now be suspended and resumed (#1499), and backspace supports multibyte characters (#1451)
+    - `sudoedit` now checks ACLs for misconfigurations (#1477)
+    - Better error message when sudo-rs is run in a container with `no_new_privs` enabled (#1164)
+    - IPv4-like hostnames in `/etc/sudoers` are now explicitly rejected (#1466)
+    - Minimum required Rust version raised to 1.85
+
+    **Fixed**
+    - When using `-i / --login`, `HOME`, `SHELL`, `USER`, and `LOGNAME` are now always set to the target user, even if they are in the `env_keep` list (#1335)
+    - Arguments in `SUDO_EDITOR` were not supported (#1491)
+    - `sudo --bell` did not work with PAM fingerprint module (#1180)
+    - Host-specific `Defaults` could result in an erroneous parse error (#1468)
+    - Command arguments containing non-UTF-8 characters were rejected (#1413)
+    - `lecture` setting is now correctly ignored (#1481)
+  </Accordion>
+
+  <Accordion title="v0.2.12 — 2026-02-09">
+    **Added**
+    - Support for `-b / --background` to run commands in the background
+
+    **Changed**
+    - `visudo` will now warn about unsupported command tags (#1401)
+
+    **Fixed**
+    - When run in a pipe from ksh with `use_pty`, sudo-rs would put the TTY in an unusable state (#1417, introduced in 0.2.11)
+    - When run as the last command in a pipe with `use_pty`, sudo-rs would not grant the executed command access to the TTY (#1263)
+    - Documentation did not explicitly mention the `-A` flag (#1431)
+  </Accordion>
+
+  <Accordion title="v0.2.11 — 2025-12-16">
+    **Added**
+    - Support for `-A / --askpass` to enable using an external askpass program controlled by the `SUDO_ASKPASS` environment variable
+    - Functional support for localisation, enabled by building sudo-rs with the `gettext` feature and installing a `sudo-rs.mo` file in the correct `LC_MESSAGES` folder. Off by default since no translations existed yet.
+
+    **Changed**
+    - `sudo` is always built with `sudoedit` functionality
+    - `sudo` no longer sets the archaic `MAIL` environment variable
+    - Timestamps format changed to always check for session PID (#1132). Timestamps created by earlier versions of sudo-rs are invalidated after upgrading to this version.
+    - The folder containing zoneinfo is now detected at runtime; `build.rs` was removed
+    - The default value of `Defaults editor` on Linux has been changed to remove the dependency on the Debian-specific `/usr/bin/editor`
+
+    **Fixed**
+    - `sudo -i` made `root` the owner of the PTY instead of the login user (#1333)
+    - `visudo` usability improvements (#1388, #1394)
+    - Mistakes in the man pages (#1338, #1362, #1387)
+    - Better error message when `/etc/sudoers` contains regular expressions (#1352)
+    - Better error message when `/etc/sudoers` is missing (#1368)
+    - Redirecting input/output to another TTY was not recognised as redirection; fix originated from Todd Miller's sudo (#1380)
+  </Accordion>
+
+  <Accordion title="v0.2.10 — 2025-11-10">
+    **Changed**
+    - Message shown at password timeout has been improved (#1171)
+    - Interrupting a PAM module that handles its own input (such as `fprintd`) will no longer prevent other authentication modes from being tried (#1308)
+
+    **Fixed**
+    - Formatting mistakes in the man pages (#1285)
+    - Unhandled exception when a user attempted to execute a folder (#1298)
+    - `Defaults passwd_tries=0` effectively disabled the limit on password tries rather than setting it to zero (#1313)
+    - `sudoedit` ignored supplementary groups when checking writability (#1321)
+    - A partially typed password would be output to standard input if a timeout occurred when `Defaults pwfeedback` was not enabled (GHSA-q428-6v73-fc4q)
+    - Timestamp files did not account for `Defaults targetpw` and `Defaults rootpw` settings (GHSA-c978-wq47-pvvw)
+    - Minor tokenisation error in `/etc/sudoers` processing (#1296)
+  </Accordion>
+
+  <Accordion title="v0.2.9 — 2025-10-03">
+    **Added**
+    - `SUDO_HOME` variable is now set to the invoking user's home directory
+
+    **Changed**
+    - `Defaults noninteractive_auth` now controls whether PAM authentication modules may attempt authentication when `sudo --non-interactive` is used. New default is off; previous versions had this always on to allow fully automatic authentication methods to succeed.
+
+    **Fixed**
+    - Two bugs in managing the PTY connected to the child process that negatively impacted interactive usability (#1130, #1264)
+    - `visudo --help` showed command flags that had been removed (#1239)
+    - Format flags in `SUDO_PROMPT` were not expanded (#1252)
+    - `sudo` would abort with an unhandled exception when a "netgroup" match was attempted, instead of ignoring it (#1262)
+    - Several tokeniser errors in `/etc/sudoers` processing (#1273, #1274, #1283)
+    - Formatting mistakes in the man pages (#1285)
+  </Accordion>
+
+  <Accordion title="v0.2.8 — 2025-08-04">
+    **Added**
+    - `sudo -e` / `sudoedit` to safely edit files as another user
+
+    **Fixed**
+    - `NOEXEC:` could not be used to prevent all shell escapes on multi-architecture installations (#1229)
+    - `sudo --list` would not show `NOEXEC`, `SETENV`, and `APPARMOR_PROFILE` (#1228)
+    - Paths not accessible by the target user are now skipped during command resolution (#1234)
+  </Accordion>
+
+  <Accordion title="v0.2.7 — 2025-07-01">
+    **Added**
+    - Support for Linux kernels older than 5.9
+    - Support for `Defaults noexec` / `NOEXEC:` on Linux, based on seccomp filtering. Works on programs not written in C and on statically linked executables.
+    - Support for `passwd_timeout`
+    - Support for `umask` and `umask_override`
+    - `--preserve-env=VAR` is now supported to preserve selected environment variables
+
+    **Changed**
+    - sudo-rs now uses `CLOEXEC` to close open file descriptors in the child process
+    - Relative paths like `./` in `secure_path` / `PATH` are now ignored
+    - `apparmor.so` is dynamically loaded by sudo itself, as needed
+
+    **Fixed**
+    - Usernames starting with `_` or containing non-western characters were not accepted in `/etc/sudoers` (#1149)
+    - Other usability improvements in `/etc/sudoers` parsing (#1117, #1126, #1134, #1157)
+  </Accordion>
+
+  <Accordion title="v0.2.6 — 2025-05-06">
+    **Added**
+    - Support for `Defaults setenv`
+    - Support for the `list` pseudocommand to control `sudo -U`
+    - Support for switching AppArmor profiles via `Defaults apparmor_profile` and the `APPARMOR_PROFILE` command modifier (requires building with the `apparmor` feature)
+
+    **Changed**
+    - Added a check against PAM modules changing the user during authentication (#1062)
+    - `list` pseudocommand now controls whether a password is required for `sudo -l -U`
+
+    **Fixed**
+    - Usernames commonly used by Active Directory were not parsed correctly (#1064)
+    - Test compilation was broken on 32-bit systems (#1074)
+    - `pwfeedback` was ignored for `sudo --list` and `sudo --validate` (#1092)
+    - Compilation with musl instead of glibc on Linux was not possible (#1084)
+    - `sudo --list` now does more checking before reporting errors or listing user rights, fixing two security bugs (CVE-2025-46717 and CVE-2025-46718)
+  </Accordion>
+
+  <Accordion title="v0.2.5 — 2025-04-01">
+    **Added**
+    - `sudo visudo` will now protect you from accidentally locking yourself out
+    - Support for `--prompt` and the `SUDO_PROMPT` environment variable
+    - Support for `Defaults targetpw`
+    - Support for `VAR=VALUE` matching in `Defaults env_keep` / `env_check`
+    - Support for `--bell`
+
+    **Changed**
+    - FreeBSD is now a supported platform
+    - `sudo -v` will only ask for a password if the policy requires it
+
+    **Fixed**
+    - Manual incorrectly stated that `timestamp_timeout` supported negative values (#1032)
+    - `timestamp_timeout` values in excess of 292 billion years were not rejected (#1048)
+    - Usernames in `/etc/sudoers` can now contain special characters using double quotes or escaping (#1045)
+  </Accordion>
+
+  <Accordion title="v0.2.4 — 2025-02-25">
+    **Added**
+    - Support for `SETENV:` and corresponding `sudo VAR=value command` syntax
+    - Support for `Defaults rootpw`
+    - Support for `Defaults pwfeedback`
+    - Support for host-, user-, runas-, and command-specific `Defaults`
+
+    **Changed**
+    - Experimental FreeBSD support
+    - `pam-login` feature now controls whether the PAM service name `sudo-i` is used
+
+    **Fixed**
+    - Bug in syslog writer could cause sudo to hang (#856)
+    - `SHELL` was not canonicalised when using `sudo -s` or `sudo -i` (#962)
+    - `RunAs_Spec` was not carried over on the same `/etc/sudoers` line (#974)
+    - `sudo --list` did not unfold multiple-level aliases (#978)
+    - The man page for `sudoers` was missing (#943)
+
+    **Other**
+    - sudo-rs copyright transferred to Trifecta Tech Foundation
+  </Accordion>
+
+  <Accordion title="v0.2.3 — 2024-07-11">
+    **Changed**
+    - sudo-rs is now compatible with `s390x-unknown-linux-gnu`
+    - Removed unneeded code and fixed hints given by newer Rust versions
+
+    **Fixed**
+    - `visudo` would not properly truncate a `sudoers` file
+    - High CPU load when a child process did not terminate after closure of a terminal
+  </Accordion>
+
+  <Accordion title="v0.2.2 — 2024-02-02">
+    **Changed**
+    - Several changes to improve type safety
+    - Improved error message when a PTY cannot be opened
+    - Improved portability of the PAM bindings
+    - `su`: improved parsing of command line options
+    - Added path information to parse errors originating from included files
+
+    **Fixed**
+    - Fixed a panic with large messages written to syslog
+    - `sudo`: respect `--login` regardless of the presence of `--chdir`
+  </Accordion>
+
+  <Accordion title="v0.2.1 — 2023-09-21">
+    **Changed**
+    - Session records/timestamps are now stored in files with UIDs instead of usernames, fixing a security bug (CVE-2023-42456)
+    - `visudo` now resolves `EDITOR` via `PATH`
+    - Input/output errors while writing text to the terminal no longer cause sudo to exit immediately
+    - Switched several internal API calls from libc to Rust's standard library
+    - The `%h` escape sequence in sudoers includes directives is not supported in sudo-rs; this now gives a better diagnostic
+    - PAM integration was hardened against allocation failures
+    - An attempt was made to harden against rowhammer-type attacks
+    - Release builds no longer include debugging symbols
+
+    **Fixed**
+    - Fixed an invalid parse when an escaped null byte was present in the sudoers file
+    - Replaced an informal error message in `visudo` with a proper error message
+  </Accordion>
+
+  <Accordion title="v0.2.0 — 2023-08-29">
+    <Note>
+      This is the first stable release of sudo-rs. The minimum supported Rust version (MSRV) was set to 1.70.0.
+    </Note>
+
+    **Added**
+    - `visudo` can set/fix file permissions using the `--perms` CLI flag
+    - `visudo` can set/fix the file owner using the `--owner` CLI flag
+    - Read `env_editor` from sudoers file for `visudo`
+    - Basic support for `--list` in sudo
+
+    **Changed**
+    - `visudo` now uses a random filename for the temporary file being edited
+    - `su` now runs with a PTY by default
+    - Included files with relative paths in the sudoers file are imported relative to the sudoers file
+    - `sudo` now checks if ownership and setuid bits are set correctly on its binary
+    - Syslog messages that are too large are now split across multiple messages to prevent truncation
+    - Wider range of dependency versions accepted
+
+    **Fixed**
+    - Set `arg0` to the non-resolved filename when running a command, preventing issues with symlinks when commands rely on link filenames
+  </Accordion>
+
+</AccordionGroup>

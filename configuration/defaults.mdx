@@ -1,0 +1,258 @@
+---
+title: "sudo-rs Defaults: Configuring Runtime Behavior"
+description: "Reference for sudo-rs Defaults settings in sudoers, including which options differ from original sudo and which are always on or off."
+---
+
+`Defaults` entries in the sudoers file let you tune sudo-rs runtime behavior — things like the authentication timeout, the PATH used for commands, which environment variables are preserved, and whether a pseudo-terminal is used. sudo-rs implements a carefully chosen subset of the original sudo's Defaults settings, with some behaviors fixed to improve security.
+
+## Syntax
+
+A `Defaults` line sets one or more parameters for all users, or scoped to specific users, hosts, commands, or runas targets:
+
+```sudoers
+Defaults                parameter             # applies to everyone
+Defaults@hostname       parameter             # applies on a specific host
+Defaults:username       parameter             # applies to a specific invoking user
+Defaults!command        parameter             # applies when running a specific command
+Defaults>runasuser      parameter             # applies when running as a specific user
+```
+
+Multiple parameters can appear on one line separated by commas:
+
+```sudoers
+Defaults  secure_path="/usr/sbin:/usr/bin:/sbin:/bin", timestamp_timeout=30
+```
+
+## Settings always on in sudo-rs
+
+The following settings are hardcoded and cannot be changed through sudoers. They exist to enforce a secure baseline.
+
+| Setting | Behavior |
+|---------|----------|
+| `env_reset` | Commands always run with a clean, minimal environment. Setting or unsetting this in sudoers has no effect. |
+| `timestamp_type=tty` | Credential caching is always per-terminal session. There is no global or per-user timestamp that carries across terminals. |
+| `sudoedit_checkdir=on` | sudoedit always checks the directory before editing a file. |
+| `sudoedit_follow=off` | sudoedit never follows symlinks to the target file. |
+| `verifypw=all` | `sudo -v` always requires a password (the default). |
+
+<Note>
+`env_reset` being always-on is the most significant behavioral difference from some older sudo configurations. If you have scripts or processes that rely on the invoking user's full environment being passed through, you need to explicitly add those variables to `env_keep`.
+</Note>
+
+## Settings always off in sudo-rs
+
+These settings are also fixed and cannot be enabled:
+
+| Setting | Reason |
+|---------|--------|
+| `visiblepw` | Passwords are never echoed, even if the terminal is not a TTY. This is always disabled for security. |
+| `logfile` | File-based logging is not supported. All events are logged via syslog. |
+
+## Settings ignored for compatibility
+
+The following settings from original sudo are accepted in sudoers (so that existing config files do not produce errors) but have no effect in sudo-rs:
+
+- `mail_badpass`
+- `always_set_home`
+- `always_query_group_plugin`
+- `match_group_by_gid`
+- `lecture` / `lecture_file` — sudo-rs does not display a first-use lecture
+
+## Configurable settings
+
+### timestamp_timeout
+
+The number of minutes sudo-rs caches your credentials after a successful authentication. Set to `0` to always require a password. The default is **15 minutes**.
+
+```sudoers
+## Require a password every 5 minutes
+Defaults  timestamp_timeout=5
+
+## Always require a password
+Defaults  timestamp_timeout=0
+
+## Fractional values are supported
+Defaults  timestamp_timeout=2.5
+```
+
+### passwd_timeout
+
+The number of minutes sudo-rs waits for you to enter a password before timing out. The default is no timeout (wait indefinitely).
+
+```sudoers
+## Time out the password prompt after 2 minutes
+Defaults  passwd_timeout=2
+```
+
+### passwd_tries
+
+The number of password attempts allowed before sudo-rs exits with a failure. The default is `3`.
+
+```sudoers
+Defaults  passwd_tries=5
+```
+
+### secure_path
+
+When set, sudo-rs uses this value as the `PATH` for the command instead of the invoking user's `PATH`. This prevents poorly written scripts from running arbitrary commands and provides a known-safe set of directories.
+
+```sudoers
+Defaults  secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+```
+
+When `secure_path` is set, the `PATH` variable in the command environment is replaced with this value regardless of `env_keep` settings.
+
+### use_pty
+
+When enabled (the default), sudo-rs runs commands inside a pseudo-terminal (PTY) even when no I/O logging is in use. This prevents a malicious program from injecting commands into your terminal or leaving a background process with access to your terminal device.
+
+```sudoers
+## use_pty is on by default. Disable it globally (not recommended):
+Defaults  !use_pty
+
+## Disable only when running commands as root (not as other users):
+Defaults>root  !use_pty
+
+## Re-enable for commands run as non-root (if you disabled it globally):
+Defaults>operator  use_pty
+```
+
+<Warning>
+Disabling `use_pty` removes a meaningful defense against terminal injection attacks. Only disable it if you have a specific operational reason, such as a command that cannot function inside a PTY.
+</Warning>
+
+### pwfeedback
+
+When enabled (the default), sudo-rs displays an asterisk (`*`) for each character you type at the password prompt. This provides visual feedback that keystrokes are being received. Disable it to restore the traditional silent password prompt.
+
+```sudoers
+## Disable asterisk feedback (traditional silent prompt)
+Defaults  !pwfeedback
+```
+
+### editor
+
+A colon-separated list of editors for `visudo` and `sudoedit`. For `visudo`, this acts as an allowlist — only editors in this list are permitted. For `sudoedit`, this list is consulted when none of `SUDO_EDITOR`, `VISUAL`, or `EDITOR` is set to an available editor.
+
+```sudoers
+## Allow only specific editors for visudo
+Defaults  editor="/usr/bin/nano:/usr/bin/vim"
+```
+
+### lecture
+
+The `lecture` setting is accepted in sudoers for compatibility but is silently ignored by sudo-rs. sudo-rs does not display a first-use lecture message.
+
+<Note>
+If you have `Defaults lecture=never` or similar in your sudoers file from a previous sudo installation, it will have no effect in sudo-rs but will not cause a parse error.
+</Note>
+
+### env_keep
+
+A space-separated list of environment variable names to preserve from the invoking user's environment when `env_reset` is in effect. Use `+=` to add to the list and `-=` to remove from it.
+
+```sudoers
+## Preserve SSH agent and display variables
+Defaults  env_keep += "SSH_AUTH_SOCK SSH_CONNECTION DISPLAY"
+
+## Preserve all SSH_ variables
+Defaults  env_keep += "SSH_*"
+
+## Remove a variable from the default keep list
+Defaults  env_keep -= "TERM"
+```
+
+<Warning>
+Adding `HOME` to `env_keep` is strongly discouraged. Many programs use `HOME` to locate configuration files, and preserving it allows users to influence the behavior of commands they run via sudo using their own config files.
+</Warning>
+
+### env_check
+
+A space-separated list of environment variables that are preserved only if their values are considered safe (do not contain `%` or `/` characters, except for `TZ` which has its own set of safety rules). Useful for guarding against format string vulnerabilities.
+
+```sudoers
+Defaults  env_check += "COLORTERM"
+```
+
+### noexec
+
+When enabled, all commands run via sudo behave as if the `NOEXEC:` tag is set, preventing them from executing further programs via shell escapes. Disabled by default.
+
+```sudoers
+## Prevent all sudoed programs from spawning child processes
+Defaults  noexec
+```
+
+You can also apply `NOEXEC:` per-command in a user specification without setting this global default:
+
+```sudoers
+## Only restrict shell escapes for editors and pagers
+%editors  ALL=(root)  NOEXEC: /usr/bin/vim, /usr/bin/less
+```
+
+### rootpw and targetpw
+
+`rootpw` makes sudo-rs prompt for the root password instead of the invoking user's password. `targetpw` makes sudo-rs prompt for the target user's password. Both are off by default.
+
+```sudoers
+## Prompt for root's password (uncommon)
+Defaults  rootpw
+
+## Prompt for the target user's password
+Defaults  targetpw
+```
+
+## Scoped Defaults
+
+Use scoped `Defaults` to apply settings only in specific contexts.
+
+<AccordionGroup>
+  <Accordion title="Defaults:user — scope to an invoking user">
+    ```sudoers
+    ## Give alice a longer credential timeout
+    Defaults:alice  timestamp_timeout=60
+
+    ## Never cache credentials for the deploy user
+    Defaults:deploy  timestamp_timeout=0
+    ```
+  </Accordion>
+  <Accordion title="Defaults>runasuser — scope to a target user">
+    ```sudoers
+    ## Disable PTY when becoming root (not recommended in general)
+    Defaults>root  !use_pty
+
+    ## Require a password every time when becoming postgres
+    Defaults>postgres  timestamp_timeout=0
+    ```
+  </Accordion>
+  <Accordion title="Defaults@host — scope to a hostname">
+    ```sudoers
+    ## Use a stricter timeout on production servers
+    Defaults@prod1,prod2  timestamp_timeout=5
+    ```
+  </Accordion>
+  <Accordion title="Defaults!command — scope to a command">
+    ```sudoers
+    ## Preserve SSH variables only when running ssh-related commands
+    Defaults!/usr/bin/ssh  env_keep += "SSH_AUTH_SOCK"
+
+    ## Preserve editor variables only for visudo
+    Defaults!/usr/sbin/visudo  env_keep += "SUDO_EDITOR EDITOR VISUAL"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Differences from original sudo
+
+If you are migrating from original sudo, be aware of these key behavioral differences in Defaults handling:
+
+| Setting | Original sudo | sudo-rs |
+|---------|--------------|---------|
+| `env_reset` | Configurable (default on) | Always on |
+| `use_pty` | Configurable (default on since sudo 1.9.13) | Default on, can be disabled |
+| `pwfeedback` | Default off in most distros | Default on |
+| `visiblepw` | Configurable | Always disabled |
+| `logfile` | Supports file logging | Always uses syslog |
+| `timestamp_type` | Configurable | Always `tty` |
+| `sudoedit_checkdir` | Configurable | Always on |
+| `sudoedit_follow` | Configurable | Always off |
